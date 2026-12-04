@@ -1,0 +1,27 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Topbar from '../components/Topbar.astro';
+import MobilePaneNav from '../components/MobilePaneNav.astro';
+import LeftPane from '../components/LeftPane.astro';
+import CenterPane from '../components/CenterPane.astro';
+import RightPane from '../components/RightPane.astro';
+import Modals from '../components/Modals.astro';
+---
+
+<BaseLayout title="Cinemaniac | Flat Movie & TV Workspace">
+  <a class="skip-link" href="#main-content">Skip to catalog</a>
+  <Topbar />
+  <MobilePaneNav />
+
+  <main id="main-content" class="workspace" data-mobile-pane="catalog" data-tablet-side="browse">
+    <LeftPane />
+    <CenterPane />
+    <RightPane />
+  </main>
+
+  <Modals />
+
+  <script>
+    import '../lib/app';
+  </script>
+</BaseLayout>

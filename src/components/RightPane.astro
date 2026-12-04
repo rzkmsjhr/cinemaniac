@@ -1,0 +1,52 @@
+---
+import { BACKDROP_FALLBACK } from '../lib/constants';
+---
+
+<aside class="pane pane-right" aria-label="Selected title details">
+  <section class="flat-card selected-card" aria-labelledby="selected-heading">
+    <div class="card-bar">
+      <h2 id="selected-heading" class="card-bar-title">Selected</h2>
+      <button type="button" id="selected-watch-btn" class="bar-btn is-active" disabled>Watch</button>
+    </div>
+
+    <div class="selected-stage">
+      <img
+        id="selected-img"
+        src={BACKDROP_FALLBACK}
+        width="640"
+        height="360"
+        alt="Selected title backdrop"
+      />
+    </div>
+
+    <div class="selected-meta-block">
+      <h3 id="selected-title" class="selected-title">No title selected</h3>
+      <p id="selected-meta" class="selected-meta">Select any title from Top 10 or Catalog.</p>
+      <div class="selected-actions">
+        <button type="button" id="selected-play-btn" class="btn btn-accent" disabled>Watch Now</button>
+        <button type="button" id="selected-save-btn" class="btn" aria-pressed="false" disabled>Save</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="flat-card details-card" aria-labelledby="details-heading">
+    <div class="card-bar">
+      <h2 id="details-heading" class="card-bar-title">Details &amp; Cast</h2>
+      <button type="button" id="selected-trailer-btn" class="bar-btn" disabled>Trailer</button>
+    </div>
+    <div id="details-scroll" class="card-scroll details-scroll">
+      <div id="details-body" class="details-body">
+        <div class="state-box">
+          <p>Loading title details...</p>
+        </div>
+      </div>
+      <footer class="pane-footer">
+        <span>
+          Metadata by
+          <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer">TMDB</a>.
+          Not endorsed by TMDB.
+        </span>
+      </footer>
+    </div>
+  </section>
+</aside>

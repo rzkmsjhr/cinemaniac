@@ -1,0 +1,42 @@
+---
+import '../styles/global.css';
+
+interface Props {
+  title?: string;
+}
+
+const { title = 'Cinemaniac | Flat Movie & TV Workspace' } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <script is:inline>
+      (function () {
+        var meta = document.querySelector('meta[name="color-scheme"]');
+        var stored = null;
+        try {
+          var v = localStorage.getItem('cinemaniac-color-scheme');
+          if (v === 'light' || v === 'dark') stored = v;
+        } catch (e) {}
+        if (meta) meta.content = stored || 'light dark';
+        if (stored) {
+          document.documentElement.dataset.theme = stored;
+        } else {
+          var isDark = false;
+          try {
+            isDark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          } catch (e) {}
+          document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+        }
+      })();
+    </script>
+    <title>{title}</title>
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>

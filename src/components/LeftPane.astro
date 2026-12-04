@@ -1,0 +1,74 @@
+---
+---
+
+<aside class="pane pane-left" aria-label="Browse lists and Top 10">
+  <section class="flat-card browse-card" aria-labelledby="browse-heading">
+    <div class="card-bar">
+      <h2 id="browse-heading" class="card-bar-title">Browse</h2>
+      <button type="button" id="left-clear-watchlist-btn" class="bar-btn" hidden>Clear</button>
+    </div>
+    <div class="card-scroll">
+      <ul class="flat-list" role="list">
+        <li class="flat-list-item" data-feed-row="continue">
+          <button type="button" class="flat-list-main" data-feed="continue">
+            <span class="item-label-trunc">Continue Watching</span>
+            <span id="left-continue-count" class="count-pill">0</span>
+          </button>
+        </li>
+        <li class="flat-list-item is-selected" data-feed-row="trending">
+          <button type="button" class="flat-list-main" data-feed="trending" aria-current="page">
+            <span class="item-label-trunc">Trending This Week</span>
+          </button>
+        </li>
+        <li class="flat-list-item" data-feed-row="now_playing">
+          <button type="button" class="flat-list-main" data-feed="now_playing">
+            <span class="item-label-trunc">Now Playing</span>
+          </button>
+        </li>
+        <li class="flat-list-item" data-feed-row="top_rated">
+          <button type="button" class="flat-list-main" data-feed="top_rated">
+            <span class="item-label-trunc">Top Rated Films</span>
+          </button>
+        </li>
+        <li class="flat-list-item" data-feed-row="tv_popular">
+          <button type="button" class="flat-list-main" data-feed="tv_popular">
+            <span class="item-label-trunc">TV Series</span>
+          </button>
+        </li>
+        <li class="flat-list-item" data-feed-row="networks">
+          <button type="button" class="flat-list-main" data-feed="networks">
+            <span class="item-label-trunc">Networks &amp; Studios</span>
+          </button>
+        </li>
+        <li class="flat-list-item" data-feed-row="collections">
+          <button type="button" class="flat-list-main" data-feed="collections">
+            <span class="item-label-trunc">Collections</span>
+          </button>
+        </li>
+        <li class="flat-list-item" data-feed-row="watchlist">
+          <button type="button" class="flat-list-main" data-feed="watchlist">
+            <span class="item-label-trunc">Watchlist</span>
+            <span id="left-watchlist-count" class="count-pill is-coral">0</span>
+          </button>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="flat-card chart-card" aria-labelledby="charts-heading">
+    <div class="card-bar">
+      <h2 id="charts-heading" class="card-bar-title">Top 10</h2>
+      <div class="vis-switch" role="group" aria-label="Chart media type">
+        <button type="button" class="vis-btn" data-chart-type="all" aria-pressed="true">All</button>
+        <button type="button" class="vis-btn" data-chart-type="movie" aria-pressed="false">Movies</button>
+        <button type="button" class="vis-btn" data-chart-type="tv" aria-pressed="false">Series</button>
+      </div>
+    </div>
+    <div class="card-scroll">
+      <div id="charts-state" class="state-box" role="status" aria-live="polite">
+        <p>Loading Top 10 chart...</p>
+      </div>
+      <ol id="charts-list" class="chart-list" hidden></ol>
+    </div>
+  </section>
+</aside>

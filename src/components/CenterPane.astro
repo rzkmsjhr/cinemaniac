@@ -1,0 +1,255 @@
+---
+import { BACKDROP_FALLBACK, SERVERS } from '../lib/constants';
+---
+
+<section class="pane pane-center" aria-labelledby="center-heading">
+  <div class="flat-card center-card">
+    <!-- BROWSE MODE -->
+    <div id="browse-view" class="center-view">
+      <div class="center-toolbar">
+        <div class="center-title-group">
+          <h1 id="center-heading" class="center-context-title">Trending This Week</h1>
+          <span id="catalog-count" class="count-pill">Loading</span>
+        </div>
+
+        <div class="center-toolbar-controls">
+          <search class="inline-search-landmark">
+            <form id="catalog-search-form" class="inline-search-form">
+              <label for="catalog-search" class="toolbar-label">Title</label>
+              <div class="search-input-shell">
+                <input
+                  id="catalog-search"
+                  class="inline-search-input"
+                  type="search"
+                  placeholder="Movie, series, or person..."
+                  autocomplete="off"
+                />
+                <button
+                  type="button"
+                  id="search-clear-btn"
+                  class="inline-search-clear-btn"
+                  hidden
+                  aria-label="Clear search"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                    <line x1="18" y1="6" x2="6" y2="18" />
+                    <line x1="6" y1="6" x2="18" y2="18" />
+                  </svg>
+                </button>
+              </div>
+              <button type="submit" class="btn toolbar-search-btn">
+                <svg
+                  class="toolbar-search-icon"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="11" cy="11" r="7" />
+                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
+                <span>Search</span>
+              </button>
+            </form>
+          </search>
+
+          <span class="toolbar-divider" aria-hidden="true"></span>
+
+          <div class="genre-control" id="genre-control">
+            <label for="genre-select" class="toolbar-label">Genre</label>
+            <select id="genre-select" class="toolbar-select">
+              <option value="">All genres</option>
+              <option value="28">Action</option>
+              <option value="12">Adventure</option>
+              <option value="16">Animation</option>
+              <option value="35">Comedy</option>
+              <option value="80">Crime</option>
+              <option value="99">Documentary</option>
+              <option value="18">Drama</option>
+              <option value="14">Fantasy</option>
+              <option value="27">Horror</option>
+              <option value="9648">Mystery</option>
+              <option value="10749">Romance</option>
+              <option value="878">Sci-Fi</option>
+              <option value="53">Thriller</option>
+            </select>
+          </div>
+
+          <button
+            type="button"
+            id="filters-toggle-btn"
+            class="btn"
+            aria-expanded="false"
+            aria-controls="filter-strip"
+          >
+            Filters
+          </button>
+
+          <button type="button" id="watchlist-clear-btn" class="btn btn-coral" hidden>
+            Clear Watchlist
+          </button>
+        </div>
+      </div>
+
+      <div id="filter-strip" class="filter-strip" hidden>
+        <div class="filter-group">
+          <label for="filter-type" class="toolbar-label">Type</label>
+          <select id="filter-type" class="toolbar-select">
+            <option value="all">All types</option>
+            <option value="movie">Movies</option>
+            <option value="tv">TV Series</option>
+            <option value="person">People</option>
+          </select>
+        </div>
+
+        <div class="filter-group">
+          <label for="filter-year" class="toolbar-label">Year</label>
+          <select id="filter-year" class="toolbar-select">
+            <option value="">Any year</option>
+            <option value="2026">2026</option>
+            <option value="2025">2025</option>
+            <option value="2024">2024</option>
+            <option value="2023">2023</option>
+            <option value="2022">2022</option>
+            <option value="2021">2021</option>
+            <option value="2020">2020</option>
+            <option value="older">Before 2020</option>
+          </select>
+        </div>
+
+        <div class="filter-group">
+          <label for="filter-sort" class="toolbar-label">Sort</label>
+          <select id="filter-sort" class="toolbar-select">
+            <option value="relevance">Default order</option>
+            <option value="popularity">Popularity</option>
+            <option value="rating">Highest rated</option>
+            <option value="newest">Newest release</option>
+          </select>
+        </div>
+
+        <button type="button" id="filter-reset-btn" class="btn btn-sm">Reset</button>
+      </div>
+
+      <div id="browse-scroll" class="card-scroll center-scroll">
+        <section id="continue-section" class="continue-section" aria-labelledby="continue-heading" hidden>
+          <div class="section-subhead">
+            <h2 id="continue-heading" class="section-subhead-title">Continue Watching</h2>
+            <button type="button" id="continue-clear-btn" class="btn btn-sm">Clear history</button>
+          </div>
+          <div id="continue-strip" class="continue-strip"></div>
+        </section>
+
+        <section id="featured-strip" class="featured-strip" aria-labelledby="hero-title">
+          <div class="featured-media">
+            <img
+              id="hero-img"
+              src={BACKDROP_FALLBACK}
+              width="1280"
+              height="720"
+              fetchpriority="high"
+              alt="Featured title backdrop"
+            />
+          </div>
+
+          <div class="featured-body">
+            <div class="featured-top-row">
+              <span class="featured-kicker">Featured Tonight</span>
+              <div class="featured-pager">
+                <span id="hero-counter" class="featured-counter" aria-live="polite">0 / 0</span>
+                <button type="button" id="hero-prev-btn" class="btn btn-sm" disabled aria-label="Previous featured title">Prev</button>
+                <button type="button" id="hero-next-btn" class="btn btn-sm" disabled aria-label="Next featured title">Next</button>
+              </div>
+            </div>
+
+            <div id="hero-alert" class="inline-alert" role="status" aria-live="polite" hidden>
+              <span id="hero-alert-text"></span>
+              <button type="button" id="hero-retry-btn" class="btn btn-sm">Retry</button>
+            </div>
+
+            <h2 id="hero-title" class="featured-title">Loading featured title...</h2>
+            <p id="hero-meta" class="featured-meta">Fetching trending titles from TMDB.</p>
+            <p id="hero-overview" class="featured-overview">Please wait while tonight's spotlight loads.</p>
+
+            <div class="featured-actions">
+              <button type="button" id="hero-watch-btn" class="btn btn-accent" disabled>Watch Now</button>
+              <button type="button" id="hero-save-btn" class="btn" aria-pressed="false" disabled>Save to Watchlist</button>
+            </div>
+          </div>
+        </section>
+
+        <div class="catalog-section">
+          <div id="catalog-state" class="state-box" role="status" aria-live="polite">
+            <p>Loading catalog from TMDB...</p>
+          </div>
+          <div id="catalog-grid" class="poster-grid" hidden></div>
+          <div id="catalog-footer" class="catalog-footer" hidden>
+            <button type="button" id="load-more-btn" class="btn">Load more titles</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- WATCH MODE -->
+    <div id="watch-view" class="center-view" hidden>
+      <div class="center-toolbar">
+        <div class="center-title-group">
+          <button type="button" id="watch-back-btn" class="btn toolbar-back-btn">Back</button>
+          <h2 id="watch-heading" class="center-context-title">Now Watching</h2>
+          <span id="watch-episode-pill" class="count-pill" hidden>S1 E1</span>
+        </div>
+
+        <div class="watch-toolbar-actions">
+          <button type="button" id="watch-share-btn" class="btn">Share Link</button>
+          <a id="watch-external-link" class="btn" href="#top" target="_blank" rel="noopener noreferrer">Open Tab</a>
+          <button type="button" id="watch-save-btn" class="btn" aria-pressed="false">Save</button>
+        </div>
+      </div>
+
+      <div class="server-bar">
+        <span class="toolbar-label">Stream Server</span>
+        <div id="watch-server-buttons" class="server-buttons" role="group" aria-label="Stream servers">
+          {SERVERS.map((srv) => (
+            <button type="button" class="btn btn-sm" data-server-key={srv.key} aria-pressed="false">
+              {srv.label}
+            </button>
+          ))}
+          <button type="button" id="watch-next-server-btn" class="btn btn-sm">Next Server</button>
+        </div>
+      </div>
+
+      <div id="watch-scroll" class="card-scroll">
+        <div class="watch-stage-wrap">
+          <div id="watch-stage" class="embed-stage"></div>
+        </div>
+
+        <div class="center-scroll">
+          <section id="episode-section" class="episode-section" aria-labelledby="episode-heading" hidden>
+            <div class="episode-controls">
+              <div class="filter-group">
+                <h3 id="episode-heading" class="section-subhead-title">Episodes</h3>
+                <label for="season-select" class="visually-hidden">Season</label>
+                <select id="season-select" class="toolbar-select"></select>
+              </div>
+              <div class="episode-nav-btns">
+                <button type="button" id="prev-ep-btn" class="btn btn-sm">Prev Ep (P)</button>
+                <button type="button" id="next-ep-btn" class="btn btn-sm btn-accent">Next Ep (N)</button>
+              </div>
+            </div>
+            <div id="episode-state" class="state-box" hidden></div>
+            <div id="episode-grid" class="episode-grid"></div>
+          </section>
+
+          <section id="watch-recs-section" class="catalog-section" aria-labelledby="recs-heading" hidden>
+            <h3 id="recs-heading" class="section-subhead-title">Recommended Next</h3>
+            <div id="watch-recs-grid" class="poster-grid"></div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

@@ -1,0 +1,165 @@
+---
+import { SERVERS, SURPRISE_GENRES } from '../lib/constants';
+---
+
+<!-- YouTube Trailer Modal -->
+<dialog id="trailer-dialog" class="flat-dialog" closedby="any" aria-labelledby="trailer-title">
+  <div class="card-bar">
+    <h2 id="trailer-title" class="card-bar-title">Official Trailer</h2>
+    <button type="button" id="trailer-close-btn" class="bar-btn">Close</button>
+  </div>
+  <div id="trailer-stage" class="embed-stage"></div>
+</dialog>
+
+<!-- Settings, Backup & TMDB Key Modal -->
+<dialog id="settings-dialog" class="flat-dialog flat-dialog-md" closedby="any" aria-labelledby="settings-title">
+  <div class="card-bar">
+    <h2 id="settings-title" class="card-bar-title">Settings &amp; Data</h2>
+    <button type="button" id="settings-close-btn" class="bar-btn">Close</button>
+  </div>
+  <div class="dialog-body">
+    <div class="setting-row">
+      <div class="setting-info">
+        <label for="settings-server-select" class="setting-title">Default stream server</label>
+        <span class="setting-desc">Used first when launching movies or episodes.</span>
+      </div>
+      <select id="settings-server-select" class="toolbar-select">
+        {SERVERS.map((srv) => (
+          <option value={srv.key}>{srv.label}</option>
+        ))}
+      </select>
+    </div>
+
+    <div class="setting-row">
+      <div class="setting-info">
+        <span class="setting-title" id="ratings-switch-label">Show ratings on posters</span>
+        <span class="setting-desc">Display TMDB vote scores across poster cards.</span>
+      </div>
+      <button
+        type="button"
+        id="settings-ratings-switch"
+        class="switch-btn"
+        role="switch"
+        aria-checked="true"
+        aria-labelledby="ratings-switch-label"
+      >
+        <span class="switch-thumb"></span>
+      </button>
+    </div>
+
+    <form id="apikey-form" class="field-group">
+      <label for="apikey-input" class="field-label">TMDB v3 API key (optional)</label>
+      <div class="field-row">
+        <input
+          id="apikey-input"
+          class="input"
+          type="text"
+          placeholder="Leave blank for built-in MovieDeck demo key"
+          autocomplete="off"
+        />
+        <button type="submit" class="btn btn-accent">Save key</button>
+        <button type="button" id="apikey-reset-btn" class="btn">Default</button>
+      </div>
+    </form>
+
+    <div class="field-group">
+      <span class="field-label">Backup &amp; local data</span>
+      <div class="settings-actions-grid">
+        <button type="button" id="backup-export-btn" class="btn">Export Backup JSON</button>
+        <button type="button" id="backup-import-btn" class="btn">Restore Backup JSON</button>
+        <input type="file" id="backup-import-input" accept="application/json" hidden />
+        <button type="button" id="settings-clear-history-btn" class="btn">Clear Continue Watching</button>
+        <button type="button" id="settings-clear-watchlist-btn" class="btn">Clear Watchlist</button>
+      </div>
+    </div>
+
+    <div class="setting-row">
+      <div class="setting-info">
+        <span class="setting-title">Reset Cinemaniac</span>
+        <span class="setting-desc">Clears watchlist, history, and preferences in this browser.</span>
+      </div>
+      <button type="button" id="settings-reset-btn" class="btn btn-coral">Reset All</button>
+    </div>
+
+    <p id="settings-feedback" class="field-feedback" role="status" aria-live="polite" hidden></p>
+  </div>
+</dialog>
+
+<!-- Surprise Me Picker Modal -->
+<dialog id="surprise-dialog" class="flat-dialog flat-dialog-md" closedby="any" aria-labelledby="surprise-title">
+  <div class="card-bar">
+    <h2 id="surprise-title" class="card-bar-title">Surprise Me</h2>
+    <button type="button" id="surprise-close-btn" class="bar-btn">Close</button>
+  </div>
+  <div class="dialog-body">
+    <p class="dialog-copy">Pick a random popular film or series from TMDB by type and genre.</p>
+
+    <div class="field-row">
+      <div class="filter-group" style="flex:1">
+        <label for="surprise-type" class="toolbar-label">Type</label>
+        <select id="surprise-type" class="toolbar-select" style="flex:1">
+          <option value="any">Movies or Series</option>
+          <option value="movie">Movies only</option>
+          <option value="tv">Series only</option>
+        </select>
+      </div>
+      <div class="filter-group" style="flex:1">
+        <label for="surprise-genre" class="toolbar-label">Genre</label>
+        <select id="surprise-genre" class="toolbar-select" style="flex:1">
+          <option value="">Any genre</option>
+          {SURPRISE_GENRES.map((g) => (
+            <option value={g.name}>{g.name}</option>
+          ))}
+        </select>
+      </div>
+      <button type="button" id="surprise-roll-btn" class="btn btn-accent">Roll Surprise</button>
+    </div>
+
+    <div id="surprise-state" class="state-box" hidden></div>
+
+    <div id="surprise-result" class="surprise-result" hidden>
+      <img id="surprise-img" src="" width="100" height="150" alt="" />
+      <div class="surprise-info">
+        <h3 id="surprise-result-title">Title</h3>
+        <p id="surprise-result-meta"></p>
+        <p id="surprise-result-overview"></p>
+        <div class="field-row">
+          <button type="button" id="surprise-watch-btn" class="btn btn-accent">Watch Now</button>
+          <button type="button" id="surprise-inspect-btn" class="btn">Inspect Details</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<!-- Keyboard Shortcuts Modal -->
+<dialog id="shortcuts-dialog" class="flat-dialog flat-dialog-sm" closedby="any" aria-labelledby="shortcuts-title">
+  <div class="card-bar">
+    <h2 id="shortcuts-title" class="card-bar-title">Keyboard Shortcuts</h2>
+    <button type="button" id="shortcuts-close-btn" class="bar-btn">Close</button>
+  </div>
+  <div class="dialog-body">
+    <div class="shortcuts-list">
+      <div class="shortcut-row">
+        <span>Focus catalog search</span>
+        <kbd class="kbd-key">/</kbd>
+      </div>
+      <div class="shortcut-row">
+        <span>Next episode (in Watch Mode)</span>
+        <kbd class="kbd-key">N</kbd>
+      </div>
+      <div class="shortcut-row">
+        <span>Previous episode (in Watch Mode)</span>
+        <kbd class="kbd-key">P</kbd>
+      </div>
+      <div class="shortcut-row">
+        <span>Close open modal or leave Watch Mode</span>
+        <kbd class="kbd-key">Esc</kbd>
+      </div>
+      <div class="shortcut-row">
+        <span>Open this shortcuts list</span>
+        <kbd class="kbd-key">?</kbd>
+      </div>
+    </div>
+  </div>
+</dialog>
