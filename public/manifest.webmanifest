@@ -1,0 +1,20 @@
+{
+  "name": "Cinemaniac",
+  "short_name": "Cinemaniac",
+  "start_url": "/",
+  "display": "standalone",
+  "theme_color": "#2c3540",
+  "background_color": "#121212",
+  "icons": [
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "/app-icon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

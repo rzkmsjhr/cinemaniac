@@ -344,6 +344,7 @@ input:disabled,
 .brand {
   display: inline-flex;
   align-items: center;
+  gap: 9px;
   min-height: 34px;
   padding: 2px 6px;
   border: none;
@@ -353,6 +354,15 @@ input:disabled,
   font-weight: 800;
   letter-spacing: 0.08em;
   font-size: 0.95rem;
+  border-radius: var(--radius);
+}
+
+.brand-logo {
+  width: 26px;
+  height: 26px;
+  display: block;
+  flex-shrink: 0;
+  object-fit: contain;
   border-radius: var(--radius);
 }
 
@@ -2207,6 +2217,16 @@ dialog.flat-dialog::backdrop {
     height: 44px;
     padding: 0 8px;
     gap: 6px;
+  }
+
+  .brand {
+    gap: 6px;
+    font-size: 0.9rem;
+  }
+
+  .brand-logo {
+    width: 22px;
+    height: 22px;
   }
 
   .topbar-label-hide-mobile {
