@@ -42,7 +42,7 @@ import {
 } from './storage';
 import {
   fetchSubtitleTrack,
-  findActiveSubtitleText,
+  findActiveSubtitleState,
   formatOffsetLabel,
   formatTrackOptionLabel,
   getSubtitleDurationSec,
@@ -215,7 +215,8 @@ const state = {
   playerPlaying: false,
   playerTimePerf: 0,
   playerHasTimeSignal: false,
-  subRafId: 0,
+  subTimerId: 0,
+  historyUiDirty: false,
   lastRenderedSubText: '',
   chartReqId: 0,
   catalogReqId: 0,
@@ -1575,40 +1576,34 @@ function currentPlayerTimeSec(): number {
 }
 
 function stopSubRenderLoop(): void {
-  if (state.subRafId) {
-    cancelAnimationFrame(state.subRafId);
-    state.subRafId = 0;
+  if (state.subTimerId) {
+    window.clearTimeout(state.subTimerId);
+    state.subTimerId = 0;
   }
 }
 
 function refreshActiveSubtitleCue(): void {
+  stopSubRenderLoop();
   if (els.watchView.hidden || !state.subVisible || !state.subCues.length || !state.playerHasTimeSignal) {
     if (state.lastRenderedSubText !== '') {
       els.subOverlayText.textContent = '';
       state.lastRenderedSubText = '';
     }
+    els.subOverlay.hidden = true;
     return;
   }
-  const text = findActiveSubtitleText(state.subCues, currentPlayerTimeSec(), state.subOffsetSec);
+  const nowSec = currentPlayerTimeSec();
+  const { text, nextChangeSec } = findActiveSubtitleState(state.subCues, nowSec, state.subOffsetSec);
   if (text !== state.lastRenderedSubText) {
     els.subOverlayText.textContent = text;
     state.lastRenderedSubText = text;
   }
-}
+  els.subOverlay.hidden = text === '';
 
-function tickSubRenderLoop(): void {
-  if (els.watchView.hidden || !state.subVisible || !state.subCues.length) {
-    state.subRafId = 0;
-    return;
-  }
-  refreshActiveSubtitleCue();
-  state.subRafId = requestAnimationFrame(tickSubRenderLoop);
-}
-
-function startSubRenderLoop(): void {
-  stopSubRenderLoop();
-  if (!els.watchView.hidden && state.subVisible && state.subCues.length > 0) {
-    state.subRafId = requestAnimationFrame(tickSubRenderLoop);
+  if (state.playerPlaying && nextChangeSec !== null) {
+    const effectiveTime = nowSec + (state.subOffsetSec || 0);
+    const delayMs = Math.max(30, Math.min(1000, Math.ceil((nextChangeSec - effectiveTime) * 1000) + 12));
+    state.subTimerId = window.setTimeout(refreshActiveSubtitleCue, delayMs);
   }
 }
 
@@ -1646,13 +1641,13 @@ function syncSubtitleControlsUI(): void {
   els.subTranslateBtn.textContent = state.subTranslating ? 'Translating...' : 'AI Translate';
 
   const showOverlay = !els.watchView.hidden && state.subVisible && hasCues;
-  els.subOverlay.hidden = !showOverlay;
   if (!showOverlay) {
     els.subOverlayText.textContent = '';
     state.lastRenderedSubText = '';
+    els.subOverlay.hidden = true;
     stopSubRenderLoop();
   } else {
-    startSubRenderLoop();
+    refreshActiveSubtitleCue();
   }
 }
 
@@ -1998,6 +1993,7 @@ function renderWatchIframe(): void {
   const url = getEmbedUrlForWatch();
   els.watchIframeSlot.textContent = '';
 
+  stopSubRenderLoop();
   state.playerTimeSec = 0;
   state.playerDurationSec = 0;
   state.playerPlaying = false;
@@ -2006,6 +2002,7 @@ function renderWatchIframe(): void {
   state.subAutoRefinedForDuration = false;
   state.lastRenderedSubText = '';
   els.subOverlayText.textContent = '';
+  els.subOverlay.hidden = true;
 
   const frame = document.createElement('iframe');
   frame.src = url;
@@ -2420,6 +2417,7 @@ function enterFallbackFullscreen(): void {
   clearFsFallbackTimer();
   fsAttemptAt = 0;
   els.watchStage.classList.add('is-fs-fallback');
+  document.documentElement.classList.add('fs-fallback-active');
   refreshActiveSubtitleCue();
 }
 
@@ -2427,6 +2425,7 @@ function exitFallbackFullscreen(): void {
   clearFsFallbackTimer();
   fsAttemptAt = 0;
   els.watchStage.classList.remove('is-fs-fallback');
+  document.documentElement.classList.remove('fs-fallback-active');
   refreshActiveSubtitleCue();
 }
 
@@ -2479,6 +2478,10 @@ function leaveWatchMode(updateUrl = true): void {
   els.watchIframeSlot.textContent = '';
   state.watchItem = null;
   state.watchImdbId = null;
+  if (state.historyUiDirty) {
+    state.historyUiDirty = false;
+    syncWatchlistAndHistoryUI();
+  }
   if (updateUrl) {
     setUrlParams(state.query ? { q: state.query } : {}, 'push');
   }
@@ -2742,6 +2745,7 @@ function bindEvents(): void {
       clearFsFallbackTimer();
       fsAttemptAt = 0;
       els.watchStage.classList.remove('is-fs-fallback');
+      document.documentElement.classList.remove('fs-fallback-active');
       refreshActiveSubtitleCue();
       return;
     }
@@ -3248,7 +3252,7 @@ function bindEvents(): void {
 
     const now = Date.now();
     const important = d.event === 'pause' || d.event === 'ended' || d.event === 'seeked';
-    if (!important && now - state.lastProgressSave < 5000) return;
+    if (!important && now - state.lastProgressSave < 15000) return;
     if (!(d.duration > 0) || !(d.currentTime >= 0)) return;
     state.lastProgressSave = now;
     state.history = upsertHistoryEntry(state.watchItem, {
@@ -3258,7 +3262,11 @@ function bindEvents(): void {
       currentTime: Number(d.currentTime),
       duration: Number(d.duration),
     });
-    syncWatchlistAndHistoryUI();
+    const countStr = String(state.history.length);
+    if (els.leftContinueCount.textContent !== countStr) {
+      els.leftContinueCount.textContent = countStr;
+    }
+    state.historyUiDirty = true;
   });
 
   /* Global Keyboard Shortcuts (/, N, P, ?, Esc) */

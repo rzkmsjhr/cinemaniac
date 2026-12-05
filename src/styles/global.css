@@ -1844,7 +1844,6 @@ html[data-theme="dark"] .sync-pill-label {
   height: 100vh;
   height: 100dvh;
   background: #000000;
-  isolation: isolate;
 }
 
 .watch-iframe-slot {
@@ -1866,8 +1865,8 @@ html[data-theme="dark"] .sync-pill-label {
   position: absolute;
   inset-inline: 5%;
   bottom: 11%;
-  z-index: 2147483647;
-  transform: translateZ(0);
+  z-index: 20;
+  contain: layout style;
   pointer-events: none;
   display: flex;
   justify-content: center;
@@ -1877,10 +1876,20 @@ html[data-theme="dark"] .sync-pill-label {
 .embed-stage:fullscreen .sub-overlay,
 .embed-stage:-webkit-full-screen .sub-overlay,
 .embed-stage.is-fs-fallback .sub-overlay {
-  position: fixed;
+  position: absolute;
   inset-inline: 6%;
   bottom: 9%;
-  z-index: 2147483647;
+  z-index: 20;
+}
+
+html.fs-fallback-active .topbar,
+html.fs-fallback-active .mobile-nav,
+html.fs-fallback-active .pane-left,
+html.fs-fallback-active .pane-right,
+html.fs-fallback-active #watch-view > .center-toolbar,
+html.fs-fallback-active #watch-view > .subtitle-bar,
+html.fs-fallback-active #watch-scroll > .center-scroll {
+  visibility: hidden;
 }
 
 .sub-overlay[hidden] {

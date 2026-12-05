@@ -502,6 +502,63 @@ export function pickBestSubtitleTrack(
   );
 }
 
+export interface ActiveSubtitleState {
+  text: string;
+  nextChangeSec: number | null;
+}
+
+/**
+ * Computes active subtitle text and the next boundary timestamp (start or end) in O(log N) time
+ * via binary search. Matches mysongs: effectiveTime = videoTimeSec + offsetSec.
+ */
+export function findActiveSubtitleState(
+  cues: SubtitleCue[],
+  videoTimeSec: number,
+  offsetSec: number
+): ActiveSubtitleState {
+  if (!cues.length || !Number.isFinite(videoTimeSec)) {
+    return { text: '', nextChangeSec: null };
+  }
+  const effectiveTime = videoTimeSec + (offsetSec || 0);
+  if (effectiveTime < 0) {
+    return { text: '', nextChangeSec: cues[0].start };
+  }
+
+  let lo = 0;
+  let hi = cues.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (cues[mid].start <= effectiveTime) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+
+  const activeIndices: number[] = [];
+  let earliestEnd = Infinity;
+  const minScan = Math.max(0, lo - 24);
+  for (let i = lo - 1; i >= minScan; i--) {
+    const cue = cues[i];
+    if (effectiveTime <= cue.end) {
+      activeIndices.push(i);
+      if (cue.end < earliestEnd) earliestEnd = cue.end;
+    } else if (effectiveTime - cue.start > 120) {
+      break;
+    }
+  }
+
+  activeIndices.reverse();
+  const text = activeIndices.map((idx) => cues[idx].text).join('\n');
+  const nextStart = lo < cues.length ? cues[lo].start : Infinity;
+  const next = Math.min(earliestEnd, nextStart);
+
+  return {
+    text,
+    nextChangeSec: Number.isFinite(next) ? next : null,
+  };
+}
+
 /**
  * Returns the active subtitle text at the given video time and sync offset.
  * Matches mysongs: effectiveTime = videoTimeSec + offsetSec
@@ -512,19 +569,7 @@ export function findActiveSubtitleText(
   videoTimeSec: number,
   offsetSec: number
 ): string {
-  if (!cues.length || !Number.isFinite(videoTimeSec)) return '';
-  const effectiveTime = videoTimeSec + (offsetSec || 0);
-  if (effectiveTime < 0) return '';
-
-  const active: string[] = [];
-  for (let i = 0; i < cues.length; i++) {
-    const cue = cues[i];
-    if (cue.start > effectiveTime) break;
-    if (effectiveTime <= cue.end) {
-      active.push(cue.text);
-    }
-  }
-  return active.join('\n');
+  return findActiveSubtitleState(cues, videoTimeSec, offsetSec).text;
 }
 
 /**
