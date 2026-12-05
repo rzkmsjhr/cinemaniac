@@ -43,7 +43,6 @@ import {
 import {
   fetchSubtitleTrack,
   findActiveSubtitleText,
-  formatDurationShort,
   formatOffsetLabel,
   formatTrackOptionLabel,
   getSubtitleDurationSec,
@@ -1755,10 +1754,14 @@ async function runAiSubtitleTranslation(autoTriggered: boolean): Promise<void> {
   const langInfo = getTargetLangInfo(state.watchSubLang);
 
   if (!hasAnyAiKey(state.ai, state.serverAiStatus)) {
-    setSubStatus(
-      `Add GROQ_API_KEY or GEMINI_API_KEY in .env (or Settings) to translate to ${langInfo.label}.`,
-      !autoTriggered
-    );
+    if (!autoTriggered) {
+      setSubStatus(
+        `Add GROQ_API_KEY or GEMINI_API_KEY in .env (or Settings) to translate to ${langInfo.label}.`,
+        true
+      );
+    } else {
+      setSubStatus('');
+    }
     return;
   }
 
@@ -1769,7 +1772,7 @@ async function runAiSubtitleTranslation(autoTriggered: boolean): Promise<void> {
     state.subVisible = true;
     syncSubtitleControlsUI();
     refreshActiveSubtitleCue();
-    setSubStatus(`AI translated to ${langInfo.label} (cached).`);
+    setSubStatus('');
     return;
   }
 
@@ -1815,13 +1818,7 @@ async function runAiSubtitleTranslation(autoTriggered: boolean): Promise<void> {
     state.subTranslateAbort = null;
     syncSubtitleControlsUI();
     refreshActiveSubtitleCue();
-    setSubStatus(
-      `AI translated ${finalCues.length} lines to ${langInfo.label}.${
-        supportsLiveSubSync()
-          ? ' Turn off player CC to avoid double captions.'
-          : ' Switch to VidFast or VidLink for live overlay sync.'
-      }`
-    );
+    setSubStatus('');
   } catch (err) {
     if (abortController.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
       return;
@@ -1836,8 +1833,7 @@ async function runAiSubtitleTranslation(autoTriggered: boolean): Promise<void> {
 
 async function selectOnlineTrack(
   track: OnlineSubtitleTrack,
-  allowAutoTranslate: boolean,
-  autoMatched = false
+  allowAutoTranslate: boolean
 ): Promise<void> {
   if (state.subTranslateAbort) {
     state.subTranslateAbort.abort();
@@ -1848,7 +1844,6 @@ async function selectOnlineTrack(
   const reqId = ++state.subTrackReqId;
   state.activeSubTrackId = track.id;
   els.subTrackSelect.value = track.id;
-  setSubStatus(`Loading ${track.label}...`);
 
   try {
     const cues = await fetchSubtitleTrack(track.url);
@@ -1876,41 +1871,14 @@ async function selectOnlineTrack(
     syncSubtitleControlsUI();
     refreshActiveSubtitleCue();
 
-    const subLen = track.durationSec ? formatDurationShort(track.durationSec) : '';
-    const vidDur = getEffectiveVideoDuration();
-    const lengthDetail = [
-      subLen ? `subs ${subLen}` : '',
-      vidDur.sec ? `video ${formatDurationShort(vidDur.sec)}` : '',
-      `${cues.length} lines`,
-    ]
-      .filter(Boolean)
-      .join(', ');
-
-    const targetLang = getTargetLangInfo(state.watchSubLang);
     if (track.langCode !== state.watchSubLang && state.watchSubLang !== 'en') {
       if (allowAutoTranslate && state.ai.autoTranslate && hasAnyAiKey(state.ai, state.serverAiStatus)) {
         await runAiSubtitleTranslation(true);
         return;
       }
-      if (!hasAnyAiKey(state.ai, state.serverAiStatus)) {
-        setSubStatus(
-          `No ${targetLang.label} track found. Loaded ${track.label} (${lengthDetail}). Add GROQ_API_KEY or GEMINI_API_KEY in .env (or Settings) to auto-translate.`
-        );
-        return;
-      }
-      setSubStatus(
-        `${autoMatched ? 'Best match' : 'Loaded'} ${track.label} (${lengthDetail}). Click AI Translate to convert to ${targetLang.label}.`
-      );
-      return;
     }
 
-    setSubStatus(
-      `${autoMatched ? 'Best match' : 'Loaded'} ${track.label} (${lengthDetail}).${
-        supportsLiveSubSync()
-          ? ''
-          : ' Switch to VidFast or VidLink for live overlay sync.'
-      }`
-    );
+    setSubStatus('');
   } catch (err) {
     if (reqId !== state.subTrackReqId) return;
     const msg = err instanceof Error ? err.message : 'Download failed';
@@ -1924,7 +1892,7 @@ async function probeAndSelectBestSubtitle(autoSelect: boolean, reqId: number): P
   populateSubTrackSelect(initialRanked, state.localSubLabel);
 
   if (!initialRanked.length) {
-    setSubStatus('No English or Indonesian subtitles found online. Upload a .srt or .vtt file instead.');
+    setSubStatus('');
     return;
   }
 
@@ -1942,7 +1910,6 @@ async function probeAndSelectBestSubtitle(autoSelect: boolean, reqId: number): P
   if (needsProbe) {
     const probeAbort = new AbortController();
     state.subProbeAbort = probeAbort;
-    setSubStatus(`Checking lengths of ${candidates.length} subtitle tracks...`);
 
     await probeSubtitleTracks(candidates, probeAbort.signal);
     if (reqId !== state.subSearchReqId || probeAbort.signal.aborted) return;
@@ -1956,10 +1923,10 @@ async function probeAndSelectBestSubtitle(autoSelect: boolean, reqId: number): P
   if (autoSelect) {
     const pick = pickBestSubtitleTrack(state.onlineSubTracks, state.watchSubLang);
     if (pick) {
-      await selectOnlineTrack(pick, true, true);
+      await selectOnlineTrack(pick, true);
     }
   } else {
-    setSubStatus(`Found ${state.onlineSubTracks.length} subtitle tracks, sorted by best length match.`);
+    setSubStatus('');
   }
 }
 
@@ -1967,7 +1934,7 @@ async function loadOnlineSubtitlesForWatch(autoSelect: boolean): Promise<void> {
   const item = state.watchItem;
   if (!item || item.mediaType === 'person') return;
   if (!state.watchImdbId) {
-    setSubStatus('No IMDb ID available for online subtitle search. You can upload a .srt or .vtt file.');
+    setSubStatus('');
     return;
   }
 
@@ -1977,7 +1944,7 @@ async function loadOnlineSubtitlesForWatch(autoSelect: boolean): Promise<void> {
   }
 
   const reqId = ++state.subSearchReqId;
-  setSubStatus('Searching online subtitles...');
+  setSubStatus('');
 
   try {
     const rawTracks = await searchOnlineSubtitles(
@@ -2878,10 +2845,7 @@ function bindEvents(): void {
       return;
     }
 
-    if (state.subSourceCues.length > 0 && lang !== 'en') {
-      const targetInfo = getTargetLangInfo(lang);
-      setSubStatus(`Target language set to ${targetInfo.label}. Click AI Translate.`);
-    }
+    setSubStatus('');
   });
 
   els.subTrackSelect.addEventListener('change', () => {
@@ -2896,7 +2860,7 @@ function bindEvents(): void {
       state.activeSubTrackId = '';
       state.subVisible = false;
       syncSubtitleControlsUI();
-      setSubStatus('Subtitle overlay turned off.');
+      setSubStatus('');
       return;
     }
     if (val === 'local' && state.subSourceCues.length > 0) {
@@ -2909,7 +2873,7 @@ function bindEvents(): void {
     }
     const track = state.onlineSubTracks.find((t) => t.id === val);
     if (track) {
-      selectOnlineTrack(track, false, false);
+      selectOnlineTrack(track, false);
     }
   });
 
@@ -2944,22 +2908,7 @@ function bindEvents(): void {
       populateSubTrackSelect(state.onlineSubTracks, state.localSubLabel);
       syncSubtitleControlsUI();
       refreshActiveSubtitleCue();
-      const subLen = getSubtitleDurationSec(cues);
-      const vidDur = getEffectiveVideoDuration();
-      const detail = [
-        subLen > 0 ? `subs ${formatDurationShort(subLen)}` : '',
-        vidDur.sec ? `video ${formatDurationShort(vidDur.sec)}` : '',
-        `${cues.length} lines`,
-      ]
-        .filter(Boolean)
-        .join(', ');
-      setSubStatus(
-        `Loaded ${file.name} (${detail}).${
-          supportsLiveSubSync()
-            ? ''
-            : ' Switch to VidFast or VidLink for live overlay sync.'
-        }`
-      );
+      setSubStatus('');
     } catch {
       els.subUploadInput.value = '';
       setSubStatus('Could not read uploaded subtitle file.', true);
@@ -3279,7 +3228,7 @@ function bindEvents(): void {
         ) {
           const best = pickBestSubtitleTrack(ranked, state.watchSubLang);
           if (best && best.id !== state.activeSubTrackId) {
-            void selectOnlineTrack(best, true, true);
+            void selectOnlineTrack(best, true);
           }
         }
       }
