@@ -1,5 +1,5 @@
 ---
-import { BACKDROP_FALLBACK, SERVERS } from '../lib/constants';
+import { BACKDROP_FALLBACK, SERVERS, SUBTITLE_LANGUAGES } from '../lib/constants';
 ---
 
 <section class="pane pane-center" aria-labelledby="center-heading">
@@ -204,27 +204,105 @@ import { BACKDROP_FALLBACK, SERVERS } from '../lib/constants';
         </div>
 
         <div class="watch-toolbar-actions">
-          <button type="button" id="watch-share-btn" class="btn">Share Link</button>
-          <a id="watch-external-link" class="btn" href="#top" target="_blank" rel="noopener noreferrer">Open Tab</a>
-          <button type="button" id="watch-save-btn" class="btn" aria-pressed="false">Save</button>
+          <div class="watch-server-control">
+            <label for="watch-server-select" class="toolbar-label">Server</label>
+            <select id="watch-server-select" class="toolbar-select watch-server-select">
+              {SERVERS.map((srv, idx) => (
+                <option value={srv.key}>
+                  {idx === 0 ? `${srv.label} (Recommended)` : srv.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button type="button" id="watch-save-btn" class="btn" aria-pressed="false">Add to Watchlist</button>
         </div>
       </div>
 
-      <div class="server-bar">
-        <span class="toolbar-label">Stream Server</span>
-        <div id="watch-server-buttons" class="server-buttons" role="group" aria-label="Stream servers">
-          {SERVERS.map((srv) => (
-            <button type="button" class="btn btn-sm" data-server-key={srv.key} aria-pressed="false">
-              {srv.label}
+      <div class="subtitle-bar">
+        <div class="sub-bar-main">
+          <div class="sub-bar-group">
+            <label for="sub-track-select" class="toolbar-label">Subtitles</label>
+            <select id="sub-track-select" class="toolbar-select sub-track-select">
+              <option value="">Off (player CC)</option>
+            </select>
+          </div>
+
+          <div class="sub-bar-controls">
+            <div class="sync-pill" role="group" aria-label="Subtitle sync offset">
+              <span class="sync-pill-label">Sync:</span>
+              <button
+                type="button"
+                id="sub-sync-minus"
+                class="sync-pill-btn"
+                disabled
+                aria-label="Delay subtitles by 0.25s"
+              >
+                -
+              </button>
+              <button
+                type="button"
+                id="sub-sync-reset"
+                class="sync-pill-val"
+                disabled
+                aria-label="Subtitle sync offset 0.00s"
+              >
+                0.00s
+              </button>
+              <button
+                type="button"
+                id="sub-sync-plus"
+                class="sync-pill-btn"
+                disabled
+                aria-label="Advance subtitles by 0.25s"
+              >
+                +
+              </button>
+            </div>
+            <button
+              type="button"
+              id="sub-toggle-btn"
+              class="btn btn-sm"
+              aria-pressed="false"
+              aria-label="Toggle subtitle overlay"
+              disabled
+            >
+              CC
             </button>
-          ))}
-          <button type="button" id="watch-next-server-btn" class="btn btn-sm">Next Server</button>
+            <button
+              type="button"
+              id="sub-tools-toggle-btn"
+              class="btn btn-sm"
+              aria-expanded="false"
+              aria-controls="sub-tools-drawer"
+            >
+              Tools
+            </button>
+          </div>
         </div>
+
+        <div id="sub-tools-drawer" class="sub-tools-drawer" hidden>
+          <label for="sub-lang-select" class="toolbar-label">Language</label>
+          <select id="sub-lang-select" class="toolbar-select sub-select-sm">
+            {SUBTITLE_LANGUAGES.map((lang) => (
+              <option value={lang.code}>{lang.compactLabel}</option>
+            ))}
+          </select>
+          <button type="button" id="sub-upload-btn" class="btn btn-sm">Upload</button>
+          <input type="file" id="sub-upload-input" accept=".srt,.vtt,text/plain" hidden />
+          <button type="button" id="sub-translate-btn" class="btn btn-sm" disabled>AI Translate</button>
+        </div>
+
+        <div id="sub-status" class="sub-status" role="status" aria-live="polite" hidden></div>
       </div>
 
       <div id="watch-scroll" class="card-scroll">
         <div class="watch-stage-wrap">
-          <div id="watch-stage" class="embed-stage"></div>
+          <div id="watch-stage" class="embed-stage">
+            <div id="watch-iframe-slot" class="watch-iframe-slot"></div>
+            <div id="sub-overlay" class="sub-overlay" hidden>
+              <div id="sub-overlay-text" class="sub-overlay-text"></div>
+            </div>
+          </div>
         </div>
 
         <div class="center-scroll">

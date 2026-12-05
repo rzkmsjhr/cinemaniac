@@ -50,6 +50,57 @@ export const SERVERS: ServerConfig[] = [
 
 export const PROGRESS_ORIGINS = ['https://vidfast.vc', 'https://vidlink.pro'];
 
+export const SUBTITLE_LANGUAGES: Array<{
+  code: 'en' | 'id';
+  label: string;
+  compactLabel: string;
+  shortLabel: string;
+  iso3: string;
+  aiName: string;
+}> = [
+  {
+    code: 'en',
+    label: 'English',
+    compactLabel: 'English',
+    shortLabel: 'EN',
+    iso3: 'eng',
+    aiName: 'English',
+  },
+  {
+    code: 'id',
+    label: 'Indonesian (Bahasa Indonesia)',
+    compactLabel: 'Indonesian',
+    shortLabel: 'ID',
+    iso3: 'ind',
+    aiName: 'Indonesian (Bahasa Indonesia)',
+  },
+];
+
+export const GROQ_MODELS = [
+  { id: 'qwen/qwen3.8-27b', label: 'qwen/qwen3.8-27b (Ultra Fast - Recommended)' },
+  { id: 'openai/gpt-oss-120b', label: 'openai/gpt-oss-120b (High Capability 120B)' },
+  { id: 'openai/gpt-oss-20b', label: 'openai/gpt-oss-20b (Compact 20B)' },
+  { id: 'llama-3.3-70b-versatile', label: 'llama-3.3-70b-versatile (Llama 3.3 70B)' },
+];
+
+export const GEMINI_MODELS = [
+  { id: 'gemini-3.1-flash-lite', label: 'gemini-3.1-flash-lite (Ultra Fast - Recommended)' },
+  { id: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite (Fast Lite)' },
+  { id: 'gemini-flash-lite-latest', label: 'gemini-flash-lite-latest (Latest Lite Alias)' },
+  { id: 'gemini-3-flash-preview', label: 'gemini-3-flash-preview (Minimal-Thinking Preview)' },
+  { id: 'gemini-2.5-flash-lite', label: 'gemini-2.5-flash-lite (Stable 2.5 Lite)' },
+];
+
+export const DEFAULT_AI_SETTINGS = {
+  provider: 'groq' as const,
+  groqApiKey: '',
+  groqModel: 'qwen/qwen3.8-27b',
+  geminiApiKey: '',
+  geminiModel: 'gemini-3.1-flash-lite',
+  fallbackEnabled: true,
+  autoTranslate: true,
+};
+
 export const FEED_TITLES: Record<string, string> = {
   continue: 'Continue Watching',
   trending: 'Trending This Week',

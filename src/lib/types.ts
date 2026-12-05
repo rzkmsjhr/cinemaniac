@@ -47,6 +47,39 @@ export interface ServerConfig {
 export interface AppSettings {
   preferredServer: string;
   showRatings: boolean;
+  subtitleLang: SubtitleLang;
+  ai: AiTranslationSettings;
+}
+
+export type SubtitleLang = 'en' | 'id';
+export type AiProvider = 'groq' | 'gemini';
+
+export interface SubtitleCue {
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface OnlineSubtitleTrack {
+  id: string;
+  lang: string;
+  langCode: SubtitleLang | 'other';
+  label: string;
+  rawName: string;
+  url: string;
+  fpsMilli?: number;
+  durationSec?: number;
+  cueCount?: number;
+}
+
+export interface AiTranslationSettings {
+  provider: AiProvider;
+  groqApiKey: string;
+  groqModel: string;
+  geminiApiKey: string;
+  geminiModel: string;
+  fallbackEnabled: boolean;
+  autoTranslate: boolean;
 }
 
 export interface SearchFilters {
@@ -111,6 +144,10 @@ export interface TitleDetailsResponse {
   };
   recommendations?: {
     results?: Array<Record<string, unknown>>;
+  };
+  imdb_id?: string | null;
+  external_ids?: {
+    imdb_id?: string | null;
   };
 }
 

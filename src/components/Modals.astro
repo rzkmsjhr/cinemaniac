@@ -1,5 +1,5 @@
 ---
-import { SERVERS, SURPRISE_GENRES } from '../lib/constants';
+import { GEMINI_MODELS, GROQ_MODELS, SERVERS, SUBTITLE_LANGUAGES, SURPRISE_GENRES } from '../lib/constants';
 ---
 
 <!-- YouTube Trailer Modal -->
@@ -24,8 +24,10 @@ import { SERVERS, SURPRISE_GENRES } from '../lib/constants';
         <span class="setting-desc">Used first when launching movies or episodes.</span>
       </div>
       <select id="settings-server-select" class="toolbar-select">
-        {SERVERS.map((srv) => (
-          <option value={srv.key}>{srv.label}</option>
+        {SERVERS.map((srv, idx) => (
+          <option value={srv.key}>
+            {idx === 0 ? `${srv.label} (Recommended)` : srv.label}
+          </option>
         ))}
       </select>
     </div>
@@ -45,6 +47,112 @@ import { SERVERS, SURPRISE_GENRES } from '../lib/constants';
       >
         <span class="switch-thumb"></span>
       </button>
+    </div>
+
+    <div class="setting-row">
+      <div class="setting-info">
+        <label for="settings-sub-lang-select" class="setting-title">Default subtitle language</label>
+        <span class="setting-desc">Preferred language for online subtitle search and AI translation.</span>
+      </div>
+      <select id="settings-sub-lang-select" class="toolbar-select">
+        {SUBTITLE_LANGUAGES.map((lang) => (
+          <option value={lang.code}>{lang.label}</option>
+        ))}
+      </select>
+    </div>
+
+    <div class="setting-row">
+      <div class="setting-info">
+        <span class="setting-title" id="ai-autotranslate-label">Auto-translate missing subtitles</span>
+        <span class="setting-desc" id="ai-autotranslate-desc">Automatically translates English subtitles when your default language is unavailable.</span>
+      </div>
+      <button
+        type="button"
+        id="settings-ai-autotranslate-switch"
+        class="switch-btn"
+        role="switch"
+        aria-checked="true"
+        aria-labelledby="ai-autotranslate-label"
+        aria-describedby="ai-autotranslate-desc"
+      >
+        <span class="switch-thumb"></span>
+      </button>
+    </div>
+
+    <div class="field-group">
+      <span class="field-label">AI Subtitle Translation Provider</span>
+      <p id="settings-ai-env-status" class="setting-desc">Checking server .env keys...</p>
+      <div class="provider-toggle-row" role="group" aria-label="AI translation provider">
+        <button type="button" id="settings-ai-provider-groq" class="btn btn-sm" aria-pressed="true">
+          Groq (Fast Free)
+        </button>
+        <button type="button" id="settings-ai-provider-gemini" class="btn btn-sm" aria-pressed="false">
+          Google Gemini
+        </button>
+      </div>
+    </div>
+
+    <div id="settings-groq-fields" class="field-group">
+      <label for="settings-groq-key" class="field-label">Groq API key</label>
+      <div class="field-row">
+        <input
+          id="settings-groq-key"
+          class="input"
+          type="password"
+          placeholder="gsk_..."
+          autocomplete="off"
+        />
+        <button type="button" id="settings-groq-key-toggle" class="btn">Show</button>
+      </div>
+      <label for="settings-groq-model" class="field-label">Groq model</label>
+      <select id="settings-groq-model" class="toolbar-select">
+        {GROQ_MODELS.map((m) => (
+          <option value={m.id}>{m.label}</option>
+        ))}
+      </select>
+    </div>
+
+    <div id="settings-gemini-fields" class="field-group" hidden>
+      <label for="settings-gemini-key" class="field-label">Gemini API key</label>
+      <div class="field-row">
+        <input
+          id="settings-gemini-key"
+          class="input"
+          type="password"
+          placeholder="AIzaSy..."
+          autocomplete="off"
+        />
+        <button type="button" id="settings-gemini-key-toggle" class="btn">Show</button>
+      </div>
+      <label for="settings-gemini-model" class="field-label">Gemini model</label>
+      <select id="settings-gemini-model" class="toolbar-select">
+        {GEMINI_MODELS.map((m) => (
+          <option value={m.id}>{m.label}</option>
+        ))}
+      </select>
+    </div>
+
+    <div class="setting-row">
+      <div class="setting-info">
+        <span class="setting-title" id="ai-fallback-label">Automatic backup failover</span>
+        <span class="setting-desc" id="ai-fallback-desc">Falls back across healthy models and your alternate key on rate limits or server errors.</span>
+      </div>
+      <button
+        type="button"
+        id="settings-ai-fallback-switch"
+        class="switch-btn"
+        role="switch"
+        aria-checked="true"
+        aria-labelledby="ai-fallback-label"
+        aria-describedby="ai-fallback-desc"
+      >
+        <span class="switch-thumb"></span>
+      </button>
+    </div>
+
+    <div class="field-row">
+      <button type="button" id="settings-ai-save-btn" class="btn btn-accent">Save AI Settings</button>
+      <button type="button" id="settings-ai-test-btn" class="btn">Test Connection</button>
     </div>
 
     <form id="apikey-form" class="field-group">
@@ -151,6 +259,22 @@ import { SERVERS, SURPRISE_GENRES } from '../lib/constants';
       <div class="shortcut-row">
         <span>Previous episode (in Watch Mode)</span>
         <kbd class="kbd-key">P</kbd>
+      </div>
+      <div class="shortcut-row">
+        <span>Toggle subtitle overlay (in Watch Mode)</span>
+        <kbd class="kbd-key">C</kbd>
+      </div>
+      <div class="shortcut-row">
+        <span>Toggle fullscreen with subtitles (in Watch Mode)</span>
+        <kbd class="kbd-key">F</kbd>
+      </div>
+      <div class="shortcut-row">
+        <span>Delay subtitles by 0.25s</span>
+        <kbd class="kbd-key">[</kbd>
+      </div>
+      <div class="shortcut-row">
+        <span>Advance subtitles by 0.25s</span>
+        <kbd class="kbd-key">]</kbd>
       </div>
       <div class="shortcut-row">
         <span>Close open modal or leave Watch Mode</span>

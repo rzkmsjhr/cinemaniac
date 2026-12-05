@@ -1,11 +1,20 @@
 import {
+  fetchServerAiStatus,
+  hasAnyAiKey,
+  testAiConnection,
+  translateSubtitleCues,
+  type ServerAiStatus,
+} from './ai';
+import {
   BACKDROP_FALLBACK,
+  DEFAULT_AI_SETTINGS,
   FEED_TITLES,
   GENRE_NAMES,
   POSTER_FALLBACK,
   PROGRESS_ORIGINS,
   SERVERS,
   STILL_FALLBACK,
+  SUBTITLE_LANGUAGES,
   TMDB_IMG,
 } from './constants';
 import {
@@ -14,18 +23,37 @@ import {
   clearWatchlistStorage,
   getCustomTmdbKey,
   getHistoryEntry,
+  hasSavedAiSettings,
   importBackupPayload,
   loadHistory,
   loadSettings,
+  loadSubtitleSyncOffset,
   loadWatchlist,
   removeHistoryEntry,
   resetAllStorage,
+  saveAiSettings,
   savePreferredServer,
   saveShowRatings,
+  saveSubtitleLang,
+  saveSubtitleSyncOffset,
   saveWatchlist,
   setCustomTmdbKey,
   upsertHistoryEntry,
 } from './storage';
+import {
+  fetchSubtitleTrack,
+  findActiveSubtitleText,
+  formatDurationShort,
+  formatOffsetLabel,
+  formatTrackOptionLabel,
+  getSubtitleDurationSec,
+  parseSubtitleText,
+  pickBestSubtitleTrack,
+  probeSubtitleTracks,
+  rankSubtitleTracks,
+  searchOnlineSubtitles,
+  type SubtitleRankingContext,
+} from './subtitles';
 import { bindThemeListeners, syncThemeUI, toggleTheme } from './theme';
 import {
   fetchBrandCatalog,
@@ -42,11 +70,16 @@ import {
   tmdbGet,
 } from './tmdb';
 import type {
+  AiProvider,
+  AiTranslationSettings,
   EpisodeItem,
   HistoryEntry,
   MediaItem,
+  OnlineSubtitleTrack,
   SearchFilters,
   SeasonSummary,
+  SubtitleCue,
+  SubtitleLang,
   TitleDetailsResponse,
 } from './types';
 
@@ -143,15 +176,48 @@ const state = {
   history: loadHistory(),
   preferredServer: settings.preferredServer,
   showRatings: settings.showRatings,
+  subtitleLang: settings.subtitleLang,
+  watchSubLang: settings.subtitleLang,
+  ai: settings.ai,
+  serverAiStatus: {
+    available: false,
+    groqConfigured: false,
+    geminiConfigured: false,
+  } as ServerAiStatus,
+  settingsDraftProvider: settings.ai.provider as AiProvider,
   selectedItem: null as MediaItem | null,
   selectedTrailerKey: null as string | null,
   watchItem: null as MediaItem | null,
+  watchImdbId: null as string | null,
+  watchTmdbDurationSec: null as number | null,
+  watchHistoryDurationSec: 0,
   watchSeason: 1,
   watchEpisode: 1,
   watchServer: settings.preferredServer,
   watchSeasons: [] as SeasonSummary[],
   watchEpisodes: [] as EpisodeItem[],
   lastProgressSave: 0,
+  onlineSubTracks: [] as OnlineSubtitleTrack[],
+  activeSubTrackId: '',
+  localSubLabel: '',
+  subSourceCues: [] as SubtitleCue[],
+  subCues: [] as SubtitleCue[],
+  subVisible: false,
+  subOffsetSec: 0,
+  subTranslating: false,
+  subTranslateAbort: null as AbortController | null,
+  subProbeAbort: null as AbortController | null,
+  subSearchReqId: 0,
+  subTrackReqId: 0,
+  subUserManuallySelected: false,
+  subAutoRefinedForDuration: false,
+  playerTimeSec: 0,
+  playerDurationSec: 0,
+  playerPlaying: false,
+  playerTimePerf: 0,
+  playerHasTimeSignal: false,
+  subRafId: 0,
+  lastRenderedSubText: '',
   chartReqId: 0,
   catalogReqId: 0,
   detailReqId: 0,
@@ -218,12 +284,24 @@ const els = {
   watchBackBtn: byId<HTMLButtonElement>('watch-back-btn'),
   watchHeading: byId<HTMLHeadingElement>('watch-heading'),
   watchEpisodePill: byId<HTMLElement>('watch-episode-pill'),
-  watchShareBtn: byId<HTMLButtonElement>('watch-share-btn'),
-  watchExternalLink: byId<HTMLAnchorElement>('watch-external-link'),
+  watchServerSelect: byId<HTMLSelectElement>('watch-server-select'),
   watchSaveBtn: byId<HTMLButtonElement>('watch-save-btn'),
-  watchServerButtons: byId<HTMLElement>('watch-server-buttons'),
-  watchNextServerBtn: byId<HTMLButtonElement>('watch-next-server-btn'),
+  subLangSelect: byId<HTMLSelectElement>('sub-lang-select'),
+  subTrackSelect: byId<HTMLSelectElement>('sub-track-select'),
+  subUploadBtn: byId<HTMLButtonElement>('sub-upload-btn'),
+  subUploadInput: byId<HTMLInputElement>('sub-upload-input'),
+  subTranslateBtn: byId<HTMLButtonElement>('sub-translate-btn'),
+  subSyncMinus: byId<HTMLButtonElement>('sub-sync-minus'),
+  subSyncReset: byId<HTMLButtonElement>('sub-sync-reset'),
+  subSyncPlus: byId<HTMLButtonElement>('sub-sync-plus'),
+  subToggleBtn: byId<HTMLButtonElement>('sub-toggle-btn'),
+  subToolsToggleBtn: byId<HTMLButtonElement>('sub-tools-toggle-btn'),
+  subToolsDrawer: byId<HTMLElement>('sub-tools-drawer'),
+  subStatus: byId<HTMLElement>('sub-status'),
   watchStage: byId<HTMLElement>('watch-stage'),
+  watchIframeSlot: byId<HTMLElement>('watch-iframe-slot'),
+  subOverlay: byId<HTMLElement>('sub-overlay'),
+  subOverlayText: byId<HTMLElement>('sub-overlay-text'),
   episodeSection: byId<HTMLElement>('episode-section'),
   seasonSelect: byId<HTMLSelectElement>('season-select'),
   prevEpBtn: byId<HTMLButtonElement>('prev-ep-btn'),
@@ -251,6 +329,22 @@ const els = {
   settingsCloseBtn: byId<HTMLButtonElement>('settings-close-btn'),
   settingsServerSelect: byId<HTMLSelectElement>('settings-server-select'),
   settingsRatingsSwitch: byId<HTMLButtonElement>('settings-ratings-switch'),
+  settingsSubLangSelect: byId<HTMLSelectElement>('settings-sub-lang-select'),
+  settingsAiAutotranslateSwitch: byId<HTMLButtonElement>('settings-ai-autotranslate-switch'),
+  settingsAiEnvStatus: byId<HTMLElement>('settings-ai-env-status'),
+  settingsAiProviderGroq: byId<HTMLButtonElement>('settings-ai-provider-groq'),
+  settingsAiProviderGemini: byId<HTMLButtonElement>('settings-ai-provider-gemini'),
+  settingsGroqFields: byId<HTMLElement>('settings-groq-fields'),
+  settingsGroqKey: byId<HTMLInputElement>('settings-groq-key'),
+  settingsGroqKeyToggle: byId<HTMLButtonElement>('settings-groq-key-toggle'),
+  settingsGroqModel: byId<HTMLSelectElement>('settings-groq-model'),
+  settingsGeminiFields: byId<HTMLElement>('settings-gemini-fields'),
+  settingsGeminiKey: byId<HTMLInputElement>('settings-gemini-key'),
+  settingsGeminiKeyToggle: byId<HTMLButtonElement>('settings-gemini-key-toggle'),
+  settingsGeminiModel: byId<HTMLSelectElement>('settings-gemini-model'),
+  settingsAiFallbackSwitch: byId<HTMLButtonElement>('settings-ai-fallback-switch'),
+  settingsAiSaveBtn: byId<HTMLButtonElement>('settings-ai-save-btn'),
+  settingsAiTestBtn: byId<HTMLButtonElement>('settings-ai-test-btn'),
   apikeyForm: byId<HTMLFormElement>('apikey-form'),
   apikeyInput: byId<HTMLInputElement>('apikey-input'),
   apikeyResetBtn: byId<HTMLButtonElement>('apikey-reset-btn'),
@@ -284,6 +378,83 @@ const els = {
 function applyShowRatings(): void {
   document.body.dataset.hideRatings = state.showRatings ? 'false' : 'true';
   els.settingsRatingsSwitch.setAttribute('aria-checked', String(state.showRatings));
+}
+
+function syncAiProviderFieldsUI(): void {
+  const isGemini = state.settingsDraftProvider === 'gemini';
+  els.settingsAiProviderGroq.setAttribute('aria-pressed', String(!isGemini));
+  els.settingsAiProviderGemini.setAttribute('aria-pressed', String(isGemini));
+  els.settingsGroqFields.hidden = isGemini;
+  els.settingsGeminiFields.hidden = !isGemini;
+}
+
+function applySubtitleAndAiSettingsUI(): void {
+  els.settingsSubLangSelect.value = state.subtitleLang;
+  els.settingsAiAutotranslateSwitch.setAttribute('aria-checked', String(state.ai.autoTranslate));
+  els.settingsAiFallbackSwitch.setAttribute('aria-checked', String(state.ai.fallbackEnabled));
+  state.settingsDraftProvider = state.ai.provider;
+  syncAiProviderFieldsUI();
+  els.settingsGroqKey.value = state.ai.groqApiKey;
+  els.settingsGroqModel.value = state.ai.groqModel;
+  els.settingsGeminiKey.value = state.ai.geminiApiKey;
+  els.settingsGeminiModel.value = state.ai.geminiModel;
+}
+
+function readAiSettingsFromModal(): AiTranslationSettings {
+  return {
+    provider: state.settingsDraftProvider,
+    groqApiKey: els.settingsGroqKey.value.trim(),
+    groqModel: els.settingsGroqModel.value || DEFAULT_AI_SETTINGS.groqModel,
+    geminiApiKey: els.settingsGeminiKey.value.trim(),
+    geminiModel: els.settingsGeminiModel.value || DEFAULT_AI_SETTINGS.geminiModel,
+    fallbackEnabled: els.settingsAiFallbackSwitch.getAttribute('aria-checked') === 'true',
+    autoTranslate: els.settingsAiAutotranslateSwitch.getAttribute('aria-checked') === 'true',
+  };
+}
+
+function syncServerAiStatusUI(): void {
+  const s = state.serverAiStatus;
+  if (!s.available) {
+    els.settingsAiEnvStatus.textContent =
+      'Running in static mode. Enter a Groq or Gemini key below.';
+    els.settingsGroqKey.placeholder = 'gsk_...';
+    els.settingsGeminiKey.placeholder = 'AIzaSy...';
+    return;
+  }
+
+  const active: string[] = [];
+  if (s.groqConfigured) active.push('Groq');
+  if (s.geminiConfigured) active.push('Gemini');
+
+  if (active.length) {
+    els.settingsAiEnvStatus.textContent = `Server .env keys active: ${active.join(', ')}. Leave key fields blank to use server keys.`;
+  } else {
+    els.settingsAiEnvStatus.textContent =
+      'Server .env has no AI keys yet. Add GROQ_API_KEY or GEMINI_API_KEY in .env, or enter a key below.';
+  }
+
+  els.settingsGroqKey.placeholder = s.groqConfigured
+    ? 'Using server .env key (optional override)'
+    : 'gsk_...';
+  els.settingsGeminiKey.placeholder = s.geminiConfigured
+    ? 'Using server .env key (optional override)'
+    : 'AIzaSy...';
+}
+
+async function loadServerAiStatus(): Promise<void> {
+  const status = await fetchServerAiStatus();
+  state.serverAiStatus = status;
+
+  if (status.available && !hasSavedAiSettings()) {
+    state.ai = {
+      ...state.ai,
+      provider: status.defaultProvider || state.ai.provider,
+      groqModel: status.defaultGroqModel || state.ai.groqModel,
+      geminiModel: status.defaultGeminiModel || state.ai.geminiModel,
+    };
+    applySubtitleAndAiSettingsUI();
+  }
+  syncServerAiStatusUI();
 }
 
 function showSettingsFeedback(message: string, isError = false): void {
@@ -417,7 +588,7 @@ function syncWatchSaveBtn(): void {
   if (!item) return;
   const saved = isSaved(item);
   els.watchSaveBtn.setAttribute('aria-pressed', String(saved));
-  els.watchSaveBtn.textContent = saved ? 'Saved' : 'Save';
+  els.watchSaveBtn.textContent = saved ? 'In Watchlist' : 'Add to Watchlist';
   els.watchSaveBtn.classList.toggle('btn-saved', saved);
 }
 
@@ -1345,7 +1516,488 @@ function renderRightDetails(baseItem: MediaItem, fullData: TitleDetailsResponse)
   els.detailsBody.appendChild(serversBlock);
 }
 
-/* --- Watch Mode (6 Servers, TV Episodes, Progress Resume, Share URL) --- */
+/* --- Watch Mode (6 Servers, TV Episodes, Progress Resume, Subtitles & AI Sync) --- */
+const translationCache = new Map<string, SubtitleCue[]>();
+
+function getTargetLangInfo(code: SubtitleLang) {
+  return SUBTITLE_LANGUAGES.find((l) => l.code === code) || SUBTITLE_LANGUAGES[0];
+}
+
+function getEffectiveVideoDuration(): { sec: number | null; source: 'stream' | 'tmdb' | 'none' } {
+  if (state.playerDurationSec > 60) {
+    return { sec: state.playerDurationSec, source: 'stream' };
+  }
+  if (state.watchTmdbDurationSec && state.watchTmdbDurationSec > 60) {
+    return { sec: state.watchTmdbDurationSec, source: 'tmdb' };
+  }
+  if (state.watchHistoryDurationSec > 60) {
+    return { sec: state.watchHistoryDurationSec, source: 'stream' };
+  }
+  return { sec: null, source: 'none' };
+}
+
+function getSubtitleRankingContext(): SubtitleRankingContext {
+  const dur = getEffectiveVideoDuration();
+  return {
+    preferredLang: state.watchSubLang,
+    videoDurationSec: dur.sec,
+    durationSource: dur.source,
+    tmdbRuntimeSec: state.watchTmdbDurationSec,
+    mediaType: state.watchItem?.mediaType === 'tv' ? 'tv' : 'movie',
+  };
+}
+
+function syncActiveEpisodeTmdbDuration(): void {
+  if (!state.watchItem || state.watchItem.mediaType !== 'tv') return;
+  const ep = state.watchEpisodes.find((item) => item.episode_number === state.watchEpisode);
+  state.watchTmdbDurationSec = ep?.runtime && ep.runtime > 0 ? ep.runtime * 60 : null;
+}
+
+function supportsLiveSubSync(): boolean {
+  return state.watchServer === 'vidfast' || state.watchServer === 'vidlink';
+}
+
+function setSubStatus(message: string, isError = false): void {
+  if (!message) {
+    els.subStatus.hidden = true;
+    els.subStatus.textContent = '';
+    els.subStatus.className = 'sub-status';
+    return;
+  }
+  els.subStatus.hidden = false;
+  els.subStatus.textContent = message;
+  els.subStatus.className = isError ? 'sub-status is-error' : 'sub-status';
+}
+
+function currentPlayerTimeSec(): number {
+  if (!state.playerHasTimeSignal) return 0;
+  if (!state.playerPlaying) return state.playerTimeSec;
+  return state.playerTimeSec + Math.max(0, (performance.now() - state.playerTimePerf) / 1000);
+}
+
+function stopSubRenderLoop(): void {
+  if (state.subRafId) {
+    cancelAnimationFrame(state.subRafId);
+    state.subRafId = 0;
+  }
+}
+
+function refreshActiveSubtitleCue(): void {
+  if (els.watchView.hidden || !state.subVisible || !state.subCues.length || !state.playerHasTimeSignal) {
+    if (state.lastRenderedSubText !== '') {
+      els.subOverlayText.textContent = '';
+      state.lastRenderedSubText = '';
+    }
+    return;
+  }
+  const text = findActiveSubtitleText(state.subCues, currentPlayerTimeSec(), state.subOffsetSec);
+  if (text !== state.lastRenderedSubText) {
+    els.subOverlayText.textContent = text;
+    state.lastRenderedSubText = text;
+  }
+}
+
+function tickSubRenderLoop(): void {
+  if (els.watchView.hidden || !state.subVisible || !state.subCues.length) {
+    state.subRafId = 0;
+    return;
+  }
+  refreshActiveSubtitleCue();
+  state.subRafId = requestAnimationFrame(tickSubRenderLoop);
+}
+
+function startSubRenderLoop(): void {
+  stopSubRenderLoop();
+  if (!els.watchView.hidden && state.subVisible && state.subCues.length > 0) {
+    state.subRafId = requestAnimationFrame(tickSubRenderLoop);
+  }
+}
+
+function getCurrentSyncStorageKey(): string | null {
+  const item = state.watchItem;
+  if (!item || item.mediaType === 'person') return null;
+  if (item.mediaType === 'tv') {
+    return `tv-${item.id}-s${state.watchSeason}-e${state.watchEpisode}`;
+  }
+  return `movie-${item.id}`;
+}
+
+function syncSubtitleControlsUI(): void {
+  els.subLangSelect.value = state.watchSubLang;
+
+  const hasCues = state.subCues.length > 0;
+  const formattedSync = formatOffsetLabel(state.subOffsetSec);
+  const modified = state.subOffsetSec !== 0;
+
+  els.subSyncMinus.disabled = !hasCues;
+  els.subSyncPlus.disabled = !hasCues;
+  els.subSyncReset.textContent = formattedSync;
+  els.subSyncReset.disabled = !hasCues || !modified;
+  els.subSyncReset.classList.toggle('is-modified', modified);
+  els.subSyncReset.setAttribute(
+    'aria-label',
+    modified
+      ? `Sync offset ${formattedSync}, click to reset to 0.00s`
+      : 'Subtitle sync offset 0.00s'
+  );
+
+  els.subToggleBtn.disabled = !hasCues;
+  els.subToggleBtn.setAttribute('aria-pressed', String(state.subVisible && hasCues));
+  els.subTranslateBtn.disabled = state.subSourceCues.length === 0 || state.subTranslating;
+  els.subTranslateBtn.textContent = state.subTranslating ? 'Translating...' : 'AI Translate';
+
+  const showOverlay = !els.watchView.hidden && state.subVisible && hasCues;
+  els.subOverlay.hidden = !showOverlay;
+  if (!showOverlay) {
+    els.subOverlayText.textContent = '';
+    state.lastRenderedSubText = '';
+    stopSubRenderLoop();
+  } else {
+    startSubRenderLoop();
+  }
+}
+
+function adjustSubOffset(deltaSec: number | null): void {
+  const next =
+    deltaSec === null
+      ? 0
+      : Math.max(-30, Math.min(30, Number((state.subOffsetSec + deltaSec).toFixed(2))));
+  state.subOffsetSec = Object.is(next, -0) ? 0 : next;
+  const syncKey = getCurrentSyncStorageKey();
+  if (syncKey) {
+    saveSubtitleSyncOffset(syncKey, state.subOffsetSec);
+  }
+  syncSubtitleControlsUI();
+  refreshActiveSubtitleCue();
+}
+
+function populateSubTrackSelect(tracks: OnlineSubtitleTrack[], localLabel = ''): void {
+  els.subTrackSelect.textContent = '';
+
+  const offOpt = document.createElement('option');
+  offOpt.value = '';
+  offOpt.textContent = 'Off (player CC)';
+  els.subTrackSelect.appendChild(offOpt);
+
+  if (localLabel) {
+    const localOpt = document.createElement('option');
+    localOpt.value = 'local';
+    localOpt.textContent = localLabel;
+    els.subTrackSelect.appendChild(localOpt);
+  }
+
+  for (const t of tracks) {
+    const opt = document.createElement('option');
+    opt.value = t.id;
+    opt.textContent = formatTrackOptionLabel(t);
+    els.subTrackSelect.appendChild(opt);
+  }
+
+  els.subTrackSelect.value = state.activeSubTrackId;
+}
+
+function setSubToolsOpen(open: boolean): void {
+  els.subToolsDrawer.hidden = !open;
+  els.subToolsToggleBtn.setAttribute('aria-expanded', String(open));
+}
+
+function resetWatchSubtitles(keepLang = true): void {
+  if (state.subTranslateAbort) {
+    state.subTranslateAbort.abort();
+    state.subTranslateAbort = null;
+  }
+  if (state.subProbeAbort) {
+    state.subProbeAbort.abort();
+    state.subProbeAbort = null;
+  }
+  state.subTranslating = false;
+  state.subSearchReqId += 1;
+  state.subTrackReqId += 1;
+  state.onlineSubTracks = [];
+  state.activeSubTrackId = '';
+  state.localSubLabel = '';
+  state.subSourceCues = [];
+  state.subCues = [];
+  state.subVisible = false;
+  state.subUserManuallySelected = false;
+  state.subAutoRefinedForDuration = false;
+  const syncKey = getCurrentSyncStorageKey();
+  state.subOffsetSec = syncKey ? loadSubtitleSyncOffset(syncKey) : 0;
+  state.playerTimeSec = 0;
+  state.playerDurationSec = 0;
+  state.playerPlaying = false;
+  state.playerTimePerf = 0;
+  state.playerHasTimeSignal = false;
+  if (!keepLang) {
+    state.watchSubLang = state.subtitleLang;
+  }
+  setSubToolsOpen(false);
+  populateSubTrackSelect([]);
+  setSubStatus('');
+  syncSubtitleControlsUI();
+}
+
+function findNearestCueIndex(cues: SubtitleCue[], timeSec: number): number {
+  if (!cues.length || timeSec <= 0) return 0;
+  for (let i = 0; i < cues.length; i++) {
+    if (cues[i].end >= timeSec) return i;
+  }
+  return 0;
+}
+
+function getSubCacheKey(trackId: string, targetLang: SubtitleLang): string {
+  const media = state.watchItem ? itemKey(state.watchItem) : 'none';
+  return `${media}:${state.watchSeason}:${state.watchEpisode}:${trackId}:${targetLang}`;
+}
+
+async function runAiSubtitleTranslation(autoTriggered: boolean): Promise<void> {
+  if (!state.subSourceCues.length) return;
+  const langInfo = getTargetLangInfo(state.watchSubLang);
+
+  if (!hasAnyAiKey(state.ai, state.serverAiStatus)) {
+    setSubStatus(
+      `Add GROQ_API_KEY or GEMINI_API_KEY in .env (or Settings) to translate to ${langInfo.label}.`,
+      !autoTriggered
+    );
+    return;
+  }
+
+  const cacheKey = getSubCacheKey(state.activeSubTrackId || 'local', state.watchSubLang);
+  const cached = translationCache.get(cacheKey);
+  if (cached && cached.length) {
+    state.subCues = cached;
+    state.subVisible = true;
+    syncSubtitleControlsUI();
+    refreshActiveSubtitleCue();
+    setSubStatus(`AI translated to ${langInfo.label} (cached).`);
+    return;
+  }
+
+  if (state.subTranslateAbort) {
+    state.subTranslateAbort.abort();
+  }
+  const abortController = new AbortController();
+  state.subTranslateAbort = abortController;
+  state.subTranslating = true;
+  syncSubtitleControlsUI();
+
+  const total = state.subSourceCues.length;
+  setSubStatus(`Translating ${total} lines to ${langInfo.label}...`);
+
+  try {
+    const startCueIndex = state.playerHasTimeSignal
+      ? findNearestCueIndex(state.subSourceCues, currentPlayerTimeSec())
+      : 0;
+
+    const finalCues = await translateSubtitleCues(state.subSourceCues, langInfo.aiName, state.ai, {
+      startCueIndex,
+      serverAvailable: state.serverAiStatus.available,
+      signal: abortController.signal,
+      onProgress: (done, totalCount, updatedCues) => {
+        if (abortController.signal.aborted) return;
+        state.subCues = updatedCues;
+        if (supportsLiveSubSync()) {
+          state.subVisible = true;
+        }
+        syncSubtitleControlsUI();
+        refreshActiveSubtitleCue();
+        setSubStatus(`Translating to ${langInfo.label} (${done}/${totalCount} lines)...`);
+      },
+    });
+
+    if (abortController.signal.aborted) return;
+    translationCache.set(cacheKey, finalCues);
+    state.subCues = finalCues;
+    if (supportsLiveSubSync()) {
+      state.subVisible = true;
+    }
+    state.subTranslating = false;
+    state.subTranslateAbort = null;
+    syncSubtitleControlsUI();
+    refreshActiveSubtitleCue();
+    setSubStatus(
+      `AI translated ${finalCues.length} lines to ${langInfo.label}.${
+        supportsLiveSubSync()
+          ? ' Turn off player CC to avoid double captions.'
+          : ' Switch to VidFast or VidLink for live overlay sync.'
+      }`
+    );
+  } catch (err) {
+    if (abortController.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+      return;
+    }
+    state.subTranslating = false;
+    state.subTranslateAbort = null;
+    syncSubtitleControlsUI();
+    const msg = err instanceof Error ? err.message : 'Translation failed.';
+    setSubStatus(`AI translation failed: ${msg}`, true);
+  }
+}
+
+async function selectOnlineTrack(
+  track: OnlineSubtitleTrack,
+  allowAutoTranslate: boolean,
+  autoMatched = false
+): Promise<void> {
+  if (state.subTranslateAbort) {
+    state.subTranslateAbort.abort();
+    state.subTranslateAbort = null;
+    state.subTranslating = false;
+  }
+
+  const reqId = ++state.subTrackReqId;
+  state.activeSubTrackId = track.id;
+  els.subTrackSelect.value = track.id;
+  setSubStatus(`Loading ${track.label}...`);
+
+  try {
+    const cues = await fetchSubtitleTrack(track.url);
+    if (reqId !== state.subTrackReqId) return;
+
+    track.cueCount = cues.length;
+    track.durationSec = getSubtitleDurationSec(cues);
+
+    if (!cues.length) {
+      state.subSourceCues = [];
+      state.subCues = [];
+      state.subVisible = false;
+      populateSubTrackSelect(state.onlineSubTracks, state.localSubLabel);
+      syncSubtitleControlsUI();
+      setSubStatus('Selected subtitle file contained no readable cues.', true);
+      return;
+    }
+
+    state.subSourceCues = cues;
+    state.subCues = cues;
+    const syncKey = getCurrentSyncStorageKey();
+    state.subOffsetSec = syncKey ? loadSubtitleSyncOffset(syncKey) : 0;
+    state.subVisible = supportsLiveSubSync();
+    populateSubTrackSelect(state.onlineSubTracks, state.localSubLabel);
+    syncSubtitleControlsUI();
+    refreshActiveSubtitleCue();
+
+    const subLen = track.durationSec ? formatDurationShort(track.durationSec) : '';
+    const vidDur = getEffectiveVideoDuration();
+    const lengthDetail = [
+      subLen ? `subs ${subLen}` : '',
+      vidDur.sec ? `video ${formatDurationShort(vidDur.sec)}` : '',
+      `${cues.length} lines`,
+    ]
+      .filter(Boolean)
+      .join(', ');
+
+    const targetLang = getTargetLangInfo(state.watchSubLang);
+    if (track.langCode !== state.watchSubLang && state.watchSubLang !== 'en') {
+      if (allowAutoTranslate && state.ai.autoTranslate && hasAnyAiKey(state.ai, state.serverAiStatus)) {
+        await runAiSubtitleTranslation(true);
+        return;
+      }
+      if (!hasAnyAiKey(state.ai, state.serverAiStatus)) {
+        setSubStatus(
+          `No ${targetLang.label} track found. Loaded ${track.label} (${lengthDetail}). Add GROQ_API_KEY or GEMINI_API_KEY in .env (or Settings) to auto-translate.`
+        );
+        return;
+      }
+      setSubStatus(
+        `${autoMatched ? 'Best match' : 'Loaded'} ${track.label} (${lengthDetail}). Click AI Translate to convert to ${targetLang.label}.`
+      );
+      return;
+    }
+
+    setSubStatus(
+      `${autoMatched ? 'Best match' : 'Loaded'} ${track.label} (${lengthDetail}).${
+        supportsLiveSubSync()
+          ? ''
+          : ' Switch to VidFast or VidLink for live overlay sync.'
+      }`
+    );
+  } catch (err) {
+    if (reqId !== state.subTrackReqId) return;
+    const msg = err instanceof Error ? err.message : 'Download failed';
+    setSubStatus(`Could not load subtitle (${msg}).`, true);
+  }
+}
+
+async function probeAndSelectBestSubtitle(autoSelect: boolean, reqId: number): Promise<void> {
+  const initialRanked = rankSubtitleTracks(state.onlineSubTracks, getSubtitleRankingContext());
+  state.onlineSubTracks = initialRanked;
+  populateSubTrackSelect(initialRanked, state.localSubLabel);
+
+  if (!initialRanked.length) {
+    setSubStatus('No English or Indonesian subtitles found online. Upload a .srt or .vtt file instead.');
+    return;
+  }
+
+  const langTracks = initialRanked.filter((t) => t.langCode === state.watchSubLang);
+  const enTracks = initialRanked.filter((t) => t.langCode === 'en');
+  const candidates = langTracks.length
+    ? langTracks.slice(0, 10)
+    : enTracks.length
+      ? enTracks.slice(0, 8)
+      : initialRanked.slice(0, 8);
+
+  const needsProbe = candidates.some(
+    (t) => t.durationSec === undefined || t.cueCount === undefined
+  );
+  if (needsProbe) {
+    const probeAbort = new AbortController();
+    state.subProbeAbort = probeAbort;
+    setSubStatus(`Checking lengths of ${candidates.length} subtitle tracks...`);
+
+    await probeSubtitleTracks(candidates, probeAbort.signal);
+    if (reqId !== state.subSearchReqId || probeAbort.signal.aborted) return;
+    state.subProbeAbort = null;
+
+    const ranked = rankSubtitleTracks(state.onlineSubTracks, getSubtitleRankingContext());
+    state.onlineSubTracks = ranked;
+    populateSubTrackSelect(ranked, state.localSubLabel);
+  }
+
+  if (autoSelect) {
+    const pick = pickBestSubtitleTrack(state.onlineSubTracks, state.watchSubLang);
+    if (pick) {
+      await selectOnlineTrack(pick, true, true);
+    }
+  } else {
+    setSubStatus(`Found ${state.onlineSubTracks.length} subtitle tracks, sorted by best length match.`);
+  }
+}
+
+async function loadOnlineSubtitlesForWatch(autoSelect: boolean): Promise<void> {
+  const item = state.watchItem;
+  if (!item || item.mediaType === 'person') return;
+  if (!state.watchImdbId) {
+    setSubStatus('No IMDb ID available for online subtitle search. You can upload a .srt or .vtt file.');
+    return;
+  }
+
+  if (state.subProbeAbort) {
+    state.subProbeAbort.abort();
+    state.subProbeAbort = null;
+  }
+
+  const reqId = ++state.subSearchReqId;
+  setSubStatus('Searching online subtitles...');
+
+  try {
+    const rawTracks = await searchOnlineSubtitles(
+      state.watchImdbId,
+      item.mediaType,
+      state.watchSeason,
+      state.watchEpisode
+    );
+    if (reqId !== state.subSearchReqId) return;
+
+    state.onlineSubTracks = rawTracks;
+    await probeAndSelectBestSubtitle(autoSelect, reqId);
+  } catch (err) {
+    if (reqId !== state.subSearchReqId) return;
+    state.subProbeAbort = null;
+    const msg = err instanceof Error ? err.message : 'Request failed';
+    setSubStatus(`Online subtitle search failed (${msg}). You can still upload a local file.`, true);
+  }
+}
+
 function getEmbedUrlForWatch(): string {
   const item = state.watchItem;
   if (!item || item.mediaType === 'person') return '';
@@ -1354,6 +2006,10 @@ function getEmbedUrlForWatch(): string {
     item.mediaType === 'tv'
       ? srv.tv(item.id, state.watchSeason, state.watchEpisode)
       : srv.movie(item.id);
+
+  if (srv.key === 'vidfast') {
+    url += '&sub=off';
+  }
 
   if (srv.startAt && !srv.resumesItself) {
     const entry = getHistoryEntry(item.id, item.mediaType);
@@ -1373,8 +2029,16 @@ function renderWatchIframe(): void {
   const item = state.watchItem;
   if (!item) return;
   const url = getEmbedUrlForWatch();
-  els.watchExternalLink.href = url;
-  els.watchStage.textContent = '';
+  els.watchIframeSlot.textContent = '';
+
+  state.playerTimeSec = 0;
+  state.playerDurationSec = 0;
+  state.playerPlaying = false;
+  state.playerTimePerf = 0;
+  state.playerHasTimeSignal = false;
+  state.subAutoRefinedForDuration = false;
+  state.lastRenderedSubText = '';
+  els.subOverlayText.textContent = '';
 
   const frame = document.createElement('iframe');
   frame.src = url;
@@ -1382,17 +2046,19 @@ function renderWatchIframe(): void {
   frame.allowFullscreen = true;
   frame.setAttribute('allow', 'autoplay; fullscreen; encrypted-media; picture-in-picture');
   frame.referrerPolicy = 'origin';
-  els.watchStage.appendChild(frame);
+  els.watchIframeSlot.appendChild(frame);
 
-  els.watchServerButtons.querySelectorAll<HTMLButtonElement>('[data-server-key]').forEach((btn) => {
-    btn.setAttribute('aria-pressed', String(btn.dataset.serverKey === state.watchServer));
-  });
+  els.watchServerSelect.value = state.watchServer;
+
+  if (state.subCues.length > 0 && !supportsLiveSubSync()) {
+    setSubStatus('Switched server. Live subtitle overlay sync is only available on VidFast and VidLink.');
+  }
+  syncSubtitleControlsUI();
 }
 
 function renderUpcomingStage(item: MediaItem, upcomingLong: string, trailerKey: string | null): void {
-  const url = getEmbedUrlForWatch();
-  els.watchExternalLink.href = url;
-  els.watchStage.textContent = '';
+  els.watchServerSelect.value = state.watchServer;
+  els.watchIframeSlot.textContent = '';
 
   const box = document.createElement('div');
   box.className = 'upcoming-stage';
@@ -1425,7 +2091,7 @@ function renderUpcomingStage(item: MediaItem, upcomingLong: string, trailerKey: 
   box.appendChild(heading);
   box.appendChild(note);
   box.appendChild(actions);
-  els.watchStage.appendChild(box);
+  els.watchIframeSlot.appendChild(box);
 }
 
 function syncWatchHeaderAndUrl(pushState: boolean): void {
@@ -1459,6 +2125,7 @@ async function loadWatchEpisodes(seasonNum: number): Promise<void> {
     const episodes = await fetchTvSeason(item.id, seasonNum);
     if (reqId !== state.episodeReqId) return;
     state.watchEpisodes = episodes;
+    syncActiveEpisodeTmdbDuration();
     els.episodeState.hidden = true;
     renderEpisodeGrid();
     updateEpisodeNavButtons();
@@ -1517,10 +2184,14 @@ function renderEpisodeGrid(): void {
     card.appendChild(info);
     card.addEventListener('click', () => {
       state.watchEpisode = ep.episode_number;
+      state.watchHistoryDurationSec = 0;
+      syncActiveEpisodeTmdbDuration();
       syncWatchHeaderAndUrl(true);
+      resetWatchSubtitles(true);
       renderWatchIframe();
       renderEpisodeGrid();
       updateEpisodeNavButtons();
+      if (state.watchImdbId) loadOnlineSubtitlesForWatch(true);
       state.history = upsertHistoryEntry(item, {
         season: state.watchSeason,
         episode: state.watchEpisode,
@@ -1559,35 +2230,53 @@ function stepEpisode(delta: -1 | 1): void {
   if (delta === 1) {
     if (state.watchEpisode < maxEp) {
       state.watchEpisode += 1;
+      state.watchHistoryDurationSec = 0;
+      syncActiveEpisodeTmdbDuration();
       syncWatchHeaderAndUrl(true);
+      resetWatchSubtitles(true);
       renderWatchIframe();
       renderEpisodeGrid();
       updateEpisodeNavButtons();
+      if (state.watchImdbId) loadOnlineSubtitlesForWatch(true);
     } else if (sIdx !== -1 && sIdx < seasons.length - 1) {
       state.watchSeason = seasons[sIdx + 1].season_number;
       state.watchEpisode = 1;
+      state.watchHistoryDurationSec = 0;
+      state.watchTmdbDurationSec = null;
       els.seasonSelect.value = String(state.watchSeason);
       syncWatchHeaderAndUrl(true);
+      resetWatchSubtitles(true);
       renderWatchIframe();
-      loadWatchEpisodes(state.watchSeason);
+      void loadWatchEpisodes(state.watchSeason).then(() => {
+        if (state.watchImdbId) loadOnlineSubtitlesForWatch(true);
+      });
     } else {
       return;
     }
   } else {
     if (state.watchEpisode > 1) {
       state.watchEpisode -= 1;
+      state.watchHistoryDurationSec = 0;
+      syncActiveEpisodeTmdbDuration();
       syncWatchHeaderAndUrl(true);
+      resetWatchSubtitles(true);
       renderWatchIframe();
       renderEpisodeGrid();
       updateEpisodeNavButtons();
+      if (state.watchImdbId) loadOnlineSubtitlesForWatch(true);
     } else if (sIdx > 0) {
       const prevSeason = seasons[sIdx - 1];
       state.watchSeason = prevSeason.season_number;
       state.watchEpisode = Math.max(1, prevSeason.episode_count || 1);
+      state.watchHistoryDurationSec = 0;
+      state.watchTmdbDurationSec = null;
       els.seasonSelect.value = String(state.watchSeason);
       syncWatchHeaderAndUrl(true);
+      resetWatchSubtitles(true);
       renderWatchIframe();
-      loadWatchEpisodes(state.watchSeason);
+      void loadWatchEpisodes(state.watchSeason).then(() => {
+        if (state.watchImdbId) loadOnlineSubtitlesForWatch(true);
+      });
     } else {
       return;
     }
@@ -1612,13 +2301,22 @@ async function enterWatchMode(
 
   const existing = getHistoryEntry(item.id, item.mediaType);
   state.watchItem = item;
+  state.watchImdbId = null;
+  state.watchTmdbDurationSec = null;
   state.watchSeason = item.mediaType === 'tv' ? season || existing?.season || 1 : 1;
   state.watchEpisode = item.mediaType === 'tv' ? episode || existing?.episode || 1 : 1;
   state.watchServer = serverKey || existing?.server || state.preferredServer;
+  const sameHistoryEpisode =
+    existing &&
+    existing.duration > 60 &&
+    (item.mediaType === 'movie' ||
+      (existing.season === state.watchSeason && existing.episode === state.watchEpisode));
+  state.watchHistoryDurationSec = sameHistoryEpisode ? existing.duration : 0;
 
   els.browseView.hidden = true;
   els.watchView.hidden = false;
   showCenterOnSmallScreens();
+  resetWatchSubtitles(false);
 
   syncWatchHeaderAndUrl(pushUrl);
   syncWatchSaveBtn();
@@ -1652,7 +2350,12 @@ async function enterWatchMode(
     const full = await fetchTitleDetails(item.id, item.mediaType);
     if (!state.watchItem || itemKey(state.watchItem) !== itemKey(item)) return;
 
-    if (upcoming && els.watchStage.querySelector('.upcoming-stage')) {
+    state.watchImdbId = full.imdb_id || full.external_ids?.imdb_id || null;
+    if (item.mediaType === 'movie') {
+      state.watchTmdbDurationSec = full.runtime && full.runtime > 0 ? full.runtime * 60 : null;
+    }
+
+    if (upcoming && els.watchIframeSlot.querySelector('.upcoming-stage')) {
       const videos = full.videos?.results || [];
       const trailer =
         videos.find((v) => v.site === 'YouTube' && v.type === 'Trailer') ||
@@ -1677,6 +2380,10 @@ async function enterWatchMode(
       await loadWatchEpisodes(state.watchSeason);
     }
 
+    if (!upcoming) {
+      loadOnlineSubtitlesForWatch(true);
+    }
+
     const recs = (full.recommendations?.results || [])
       .slice(0, 12)
       .map((r) => normalizeItem(r, item.mediaType));
@@ -1691,12 +2398,120 @@ async function enterWatchMode(
   }
 }
 
+function getFullscreenElement(): Element | null {
+  return (
+    document.fullscreenElement ||
+    (document as unknown as { webkitFullscreenElement?: Element | null }).webkitFullscreenElement ||
+    null
+  );
+}
+
+function exitAnyFullscreen(): void {
+  const exit =
+    document.exitFullscreen ||
+    (document as unknown as { webkitExitFullscreen?: () => Promise<void> }).webkitExitFullscreen;
+  if (typeof exit === 'function') {
+    Promise.resolve(exit.call(document)).catch(() => {});
+  }
+}
+
+function requestStageFullscreen(): Promise<void> {
+  const el = els.watchStage as HTMLElement & {
+    webkitRequestFullscreen?: () => Promise<void> | void;
+  };
+  try {
+    if (typeof el.requestFullscreen === 'function') {
+      return Promise.resolve(el.requestFullscreen());
+    }
+    if (typeof el.webkitRequestFullscreen === 'function') {
+      return Promise.resolve(el.webkitRequestFullscreen());
+    }
+    return Promise.reject(new Error('Fullscreen API unavailable'));
+  } catch (err) {
+    return Promise.reject(err);
+  }
+}
+
+let fsAttemptAt = 0;
+let fsFallbackTimer = 0;
+
+function clearFsFallbackTimer(): void {
+  if (fsFallbackTimer) {
+    window.clearTimeout(fsFallbackTimer);
+    fsFallbackTimer = 0;
+  }
+}
+
+function isStageFullscreen(): boolean {
+  return (
+    getFullscreenElement() === els.watchStage ||
+    els.watchStage.classList.contains('is-fs-fallback')
+  );
+}
+
+function enterFallbackFullscreen(): void {
+  clearFsFallbackTimer();
+  fsAttemptAt = 0;
+  els.watchStage.classList.add('is-fs-fallback');
+  refreshActiveSubtitleCue();
+}
+
+function exitFallbackFullscreen(): void {
+  clearFsFallbackTimer();
+  fsAttemptAt = 0;
+  els.watchStage.classList.remove('is-fs-fallback');
+  refreshActiveSubtitleCue();
+}
+
+function toggleStageFullscreen(): void {
+  if (isStageFullscreen()) {
+    exitFallbackFullscreen();
+    if (getFullscreenElement() === els.watchStage) {
+      exitAnyFullscreen();
+    }
+    return;
+  }
+
+  if (document.fullscreenEnabled === false) {
+    enterFallbackFullscreen();
+    return;
+  }
+
+  clearFsFallbackTimer();
+  const attemptStamp = performance.now();
+  fsAttemptAt = attemptStamp;
+
+  fsFallbackTimer = window.setTimeout(() => {
+    fsFallbackTimer = 0;
+    if (
+      fsAttemptAt === attemptStamp &&
+      getFullscreenElement() !== els.watchStage &&
+      !els.watchStage.classList.contains('is-fs-fallback') &&
+      !els.watchView.hidden
+    ) {
+      enterFallbackFullscreen();
+    }
+  }, 250);
+
+  requestStageFullscreen().catch(() => {
+    if (fsAttemptAt === attemptStamp && !els.watchView.hidden) {
+      enterFallbackFullscreen();
+    }
+  });
+}
+
 function leaveWatchMode(updateUrl = true): void {
   if (els.watchView.hidden) return;
+  exitFallbackFullscreen();
+  if (getFullscreenElement() === els.watchStage) {
+    exitAnyFullscreen();
+  }
+  resetWatchSubtitles(true);
   els.watchView.hidden = true;
   els.browseView.hidden = false;
-  els.watchStage.textContent = '';
+  els.watchIframeSlot.textContent = '';
   state.watchItem = null;
+  state.watchImdbId = null;
   if (updateUrl) {
     setUrlParams(state.query ? { q: state.query } : {}, 'push');
   }
@@ -1954,70 +2769,81 @@ function bindEvents(): void {
   /* Watch Mode controls */
   els.watchBackBtn.addEventListener('click', () => leaveWatchMode(true));
 
+  const handleFullscreenChange = (): void => {
+    const fsEl = getFullscreenElement();
+    if (fsEl === els.watchStage) {
+      clearFsFallbackTimer();
+      fsAttemptAt = 0;
+      els.watchStage.classList.remove('is-fs-fallback');
+      refreshActiveSubtitleCue();
+      return;
+    }
+
+    if (!fsEl && fsAttemptAt > 0 && performance.now() - fsAttemptAt < 500 && !els.watchView.hidden) {
+      enterFallbackFullscreen();
+      return;
+    }
+
+    const iframe = els.watchIframeSlot.querySelector('iframe');
+    if (iframe && fsEl === iframe && state.subVisible && state.subCues.length > 0) {
+      requestStageFullscreen().catch(() => {
+        setSubStatus(
+          'Player fullscreen hides custom subtitles. Press F for fullscreen so subtitles stay visible.'
+        );
+      });
+    }
+    refreshActiveSubtitleCue();
+  };
+
+  const handleFullscreenError = (): void => {
+    if (fsAttemptAt > 0 && !els.watchView.hidden) {
+      enterFallbackFullscreen();
+    }
+  };
+
+  document.addEventListener('fullscreenchange', handleFullscreenChange);
+  document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+  document.addEventListener('fullscreenerror', handleFullscreenError);
+  document.addEventListener('webkitfullscreenerror', handleFullscreenError);
+
   els.watchSaveBtn.addEventListener('click', () => {
     if (state.watchItem) toggleWatchlist(state.watchItem);
   });
 
-  els.watchShareBtn.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(window.location.href);
-      els.watchShareBtn.textContent = 'Copied';
-      setTimeout(() => {
-        els.watchShareBtn.textContent = 'Share Link';
-      }, 1800);
-    } catch {
-      els.watchShareBtn.textContent = 'Copy URL bar';
-      setTimeout(() => {
-        els.watchShareBtn.textContent = 'Share Link';
-      }, 1800);
-    }
-  });
-
-  els.watchServerButtons.querySelectorAll<HTMLButtonElement>('[data-server-key]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const key = btn.dataset.serverKey;
-      if (!key) return;
-      state.watchServer = key;
-      state.preferredServer = key;
-      savePreferredServer(key);
-      els.settingsServerSelect.value = key;
-      renderWatchIframe();
-      if (state.watchItem) {
-        state.history = upsertHistoryEntry(state.watchItem, {
-          season: state.watchSeason,
-          episode: state.watchEpisode,
-          server: key,
-        });
-        syncWatchlistAndHistoryUI();
-      }
-    });
-  });
-
-  els.watchNextServerBtn.addEventListener('click', () => {
-    const currentIdx = SERVERS.findIndex((s) => s.key === state.watchServer);
-    const nextServer = SERVERS[(currentIdx + 1) % SERVERS.length];
-    state.watchServer = nextServer.key;
-    state.preferredServer = nextServer.key;
-    savePreferredServer(nextServer.key);
-    els.settingsServerSelect.value = nextServer.key;
+  els.watchServerSelect.addEventListener('change', () => {
+    const key = els.watchServerSelect.value;
+    if (!key) return;
+    state.watchServer = key;
+    state.preferredServer = key;
+    savePreferredServer(key);
+    els.settingsServerSelect.value = key;
     renderWatchIframe();
     if (state.watchItem) {
       state.history = upsertHistoryEntry(state.watchItem, {
         season: state.watchSeason,
         episode: state.watchEpisode,
-        server: nextServer.key,
+        server: key,
       });
       syncWatchlistAndHistoryUI();
     }
+  });
+
+  els.subToolsToggleBtn.addEventListener('click', () => {
+    setSubToolsOpen(els.subToolsDrawer.hidden);
   });
 
   els.seasonSelect.addEventListener('change', () => {
     const nextSeason = Number(els.seasonSelect.value) || 1;
     state.watchSeason = nextSeason;
     state.watchEpisode = 1;
+    state.watchHistoryDurationSec = 0;
+    state.watchTmdbDurationSec = null;
     syncWatchHeaderAndUrl(true);
+    resetWatchSubtitles(true);
     renderWatchIframe();
-    loadWatchEpisodes(nextSeason);
+    void loadWatchEpisodes(nextSeason).then(() => {
+      if (state.watchImdbId) loadOnlineSubtitlesForWatch(true);
+    });
     if (state.watchItem) {
       state.history = upsertHistoryEntry(state.watchItem, {
         season: state.watchSeason,
@@ -2030,6 +2856,130 @@ function bindEvents(): void {
 
   els.prevEpBtn.addEventListener('click', () => stepEpisode(-1));
   els.nextEpBtn.addEventListener('click', () => stepEpisode(1));
+
+  /* Subtitle Override, Syncer & AI Translation controls */
+  els.subLangSelect.addEventListener('change', () => {
+    const lang = (els.subLangSelect.value === 'id' ? 'id' : 'en') as SubtitleLang;
+    state.watchSubLang = lang;
+    state.subUserManuallySelected = false;
+
+    if (state.onlineSubTracks.length > 0) {
+      if (state.subProbeAbort) {
+        state.subProbeAbort.abort();
+        state.subProbeAbort = null;
+      }
+      const reqId = ++state.subSearchReqId;
+      void probeAndSelectBestSubtitle(true, reqId);
+      return;
+    }
+
+    if (state.watchImdbId) {
+      void loadOnlineSubtitlesForWatch(true);
+      return;
+    }
+
+    if (state.subSourceCues.length > 0 && lang !== 'en') {
+      const targetInfo = getTargetLangInfo(lang);
+      setSubStatus(`Target language set to ${targetInfo.label}. Click AI Translate.`);
+    }
+  });
+
+  els.subTrackSelect.addEventListener('change', () => {
+    state.subUserManuallySelected = true;
+    const val = els.subTrackSelect.value;
+    if (!val) {
+      if (state.subTranslateAbort) {
+        state.subTranslateAbort.abort();
+        state.subTranslateAbort = null;
+        state.subTranslating = false;
+      }
+      state.activeSubTrackId = '';
+      state.subVisible = false;
+      syncSubtitleControlsUI();
+      setSubStatus('Subtitle overlay turned off.');
+      return;
+    }
+    if (val === 'local' && state.subSourceCues.length > 0) {
+      state.activeSubTrackId = 'local';
+      state.subCues = state.subSourceCues;
+      state.subVisible = supportsLiveSubSync();
+      syncSubtitleControlsUI();
+      refreshActiveSubtitleCue();
+      return;
+    }
+    const track = state.onlineSubTracks.find((t) => t.id === val);
+    if (track) {
+      selectOnlineTrack(track, false, false);
+    }
+  });
+
+  els.subUploadBtn.addEventListener('click', () => {
+    els.subUploadInput.click();
+  });
+
+  els.subUploadInput.addEventListener('change', async () => {
+    const file = els.subUploadInput.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const cues = parseSubtitleText(text);
+      els.subUploadInput.value = '';
+      if (!cues.length) {
+        setSubStatus('Uploaded file contained no valid SRT or VTT cues.', true);
+        return;
+      }
+      if (state.subTranslateAbort) {
+        state.subTranslateAbort.abort();
+        state.subTranslateAbort = null;
+        state.subTranslating = false;
+      }
+      state.subUserManuallySelected = true;
+      state.localSubLabel = `Local: ${file.name}`;
+      state.activeSubTrackId = 'local';
+      state.subSourceCues = cues;
+      state.subCues = cues;
+      const syncKey = getCurrentSyncStorageKey();
+      state.subOffsetSec = syncKey ? loadSubtitleSyncOffset(syncKey) : 0;
+      state.subVisible = true;
+      populateSubTrackSelect(state.onlineSubTracks, state.localSubLabel);
+      syncSubtitleControlsUI();
+      refreshActiveSubtitleCue();
+      const subLen = getSubtitleDurationSec(cues);
+      const vidDur = getEffectiveVideoDuration();
+      const detail = [
+        subLen > 0 ? `subs ${formatDurationShort(subLen)}` : '',
+        vidDur.sec ? `video ${formatDurationShort(vidDur.sec)}` : '',
+        `${cues.length} lines`,
+      ]
+        .filter(Boolean)
+        .join(', ');
+      setSubStatus(
+        `Loaded ${file.name} (${detail}).${
+          supportsLiveSubSync()
+            ? ''
+            : ' Switch to VidFast or VidLink for live overlay sync.'
+        }`
+      );
+    } catch {
+      els.subUploadInput.value = '';
+      setSubStatus('Could not read uploaded subtitle file.', true);
+    }
+  });
+
+  els.subTranslateBtn.addEventListener('click', () => {
+    runAiSubtitleTranslation(false);
+  });
+
+  els.subSyncMinus.addEventListener('click', () => adjustSubOffset(-0.25));
+  els.subSyncReset.addEventListener('click', () => adjustSubOffset(null));
+  els.subSyncPlus.addEventListener('click', () => adjustSubOffset(0.25));
+
+  els.subToggleBtn.addEventListener('click', () => {
+    if (!state.subCues.length) return;
+    state.subVisible = !state.subVisible;
+    syncSubtitleControlsUI();
+    refreshActiveSubtitleCue();
+  });
 
   /* Right Pane controls */
   els.selectedWatchBtn.addEventListener('click', () => {
@@ -2062,6 +3012,7 @@ function bindEvents(): void {
     els.apikeyInput.value = getCustomTmdbKey();
     els.settingsFeedback.hidden = true;
     applyShowRatings();
+    applySubtitleAndAiSettingsUI();
     els.settingsDialog.showModal();
   });
 
@@ -2078,6 +3029,91 @@ function bindEvents(): void {
     saveShowRatings(state.showRatings);
     applyShowRatings();
     showSettingsFeedback(state.showRatings ? 'Poster ratings enabled.' : 'Poster ratings hidden.');
+  });
+
+  els.settingsSubLangSelect.addEventListener('change', () => {
+    const lang = (els.settingsSubLangSelect.value === 'id' ? 'id' : 'en') as SubtitleLang;
+    state.subtitleLang = lang;
+    state.watchSubLang = lang;
+    saveSubtitleLang(lang);
+    els.subLangSelect.value = lang;
+    const info = getTargetLangInfo(lang);
+    showSettingsFeedback(`Default subtitle language set to ${info.label}.`);
+  });
+
+  els.settingsAiAutotranslateSwitch.addEventListener('click', () => {
+    const next = els.settingsAiAutotranslateSwitch.getAttribute('aria-checked') !== 'true';
+    els.settingsAiAutotranslateSwitch.setAttribute('aria-checked', String(next));
+    state.ai = { ...state.ai, autoTranslate: next };
+    saveAiSettings(state.ai);
+    showSettingsFeedback(
+      next ? 'Automatic AI subtitle translation enabled.' : 'Automatic AI subtitle translation disabled.'
+    );
+  });
+
+  els.settingsAiProviderGroq.addEventListener('click', () => {
+    state.settingsDraftProvider = 'groq';
+    syncAiProviderFieldsUI();
+  });
+
+  els.settingsAiProviderGemini.addEventListener('click', () => {
+    state.settingsDraftProvider = 'gemini';
+    syncAiProviderFieldsUI();
+  });
+
+  els.settingsGroqKeyToggle.addEventListener('click', () => {
+    const show = els.settingsGroqKey.type === 'password';
+    els.settingsGroqKey.type = show ? 'text' : 'password';
+    els.settingsGroqKeyToggle.textContent = show ? 'Hide' : 'Show';
+  });
+
+  els.settingsGeminiKeyToggle.addEventListener('click', () => {
+    const show = els.settingsGeminiKey.type === 'password';
+    els.settingsGeminiKey.type = show ? 'text' : 'password';
+    els.settingsGeminiKeyToggle.textContent = show ? 'Hide' : 'Show';
+  });
+
+  els.settingsAiFallbackSwitch.addEventListener('click', () => {
+    const next = els.settingsAiFallbackSwitch.getAttribute('aria-checked') !== 'true';
+    els.settingsAiFallbackSwitch.setAttribute('aria-checked', String(next));
+  });
+
+  els.settingsAiSaveBtn.addEventListener('click', () => {
+    state.ai = readAiSettingsFromModal();
+    saveAiSettings(state.ai);
+    showSettingsFeedback(
+      `AI translation settings saved (${state.ai.provider === 'gemini' ? 'Google Gemini' : 'Groq'}).`
+    );
+  });
+
+  els.settingsAiTestBtn.addEventListener('click', async () => {
+    const draft = readAiSettingsFromModal();
+    const apiKey = draft.provider === 'gemini' ? draft.geminiApiKey : draft.groqApiKey;
+    const model = draft.provider === 'gemini' ? draft.geminiModel : draft.groqModel;
+    els.settingsAiTestBtn.disabled = true;
+    els.settingsAiTestBtn.textContent = 'Testing...';
+    try {
+      const result = await testAiConnection(
+        draft.provider,
+        apiKey,
+        model,
+        state.serverAiStatus.available
+      );
+      state.ai = draft;
+      saveAiSettings(draft);
+      const label = draft.provider === 'gemini' ? 'Gemini' : 'Groq';
+      showSettingsFeedback(
+        result.usedServerKey
+          ? `${label} server .env key connection successful. Settings saved.`
+          : `${label} connection successful. Settings saved.`
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Connection failed.';
+      showSettingsFeedback(msg, true);
+    } finally {
+      els.settingsAiTestBtn.disabled = false;
+      els.settingsAiTestBtn.textContent = 'Test Connection';
+    }
   });
 
   els.apikeyForm.addEventListener('submit', (e) => {
@@ -2127,8 +3163,13 @@ function bindEvents(): void {
       const refreshed = loadSettings();
       state.preferredServer = refreshed.preferredServer;
       state.showRatings = refreshed.showRatings;
+      state.subtitleLang = refreshed.subtitleLang;
+      state.watchSubLang = refreshed.subtitleLang;
+      state.ai = refreshed.ai;
       els.settingsServerSelect.value = state.preferredServer;
+      els.subLangSelect.value = state.watchSubLang;
       applyShowRatings();
+      applySubtitleAndAiSettingsUI();
       syncWatchlistAndHistoryUI();
     }
     showSettingsFeedback(res.message, !res.ok);
@@ -2154,9 +3195,16 @@ function bindEvents(): void {
     state.history = [];
     state.preferredServer = SERVERS[0].key;
     state.showRatings = true;
+    state.subtitleLang = 'en';
+    state.watchSubLang = 'en';
+    state.ai = { ...DEFAULT_AI_SETTINGS };
+    state.subOffsetSec = 0;
     els.settingsServerSelect.value = state.preferredServer;
+    els.subLangSelect.value = 'en';
     els.apikeyInput.value = '';
     applyShowRatings();
+    applySubtitleAndAiSettingsUI();
+    syncSubtitleControlsUI();
     syncWatchlistAndHistoryUI();
     showSettingsFeedback('All local Cinemaniac data reset.');
   });
@@ -2203,9 +3251,50 @@ function bindEvents(): void {
     ) {
       state.watchSeason = Number(d.season);
       state.watchEpisode = Number(d.episode);
+      state.watchHistoryDurationSec = 0;
+      syncActiveEpisodeTmdbDuration();
       syncWatchHeaderAndUrl(false);
+      resetWatchSubtitles(true);
       renderEpisodeGrid();
       updateEpisodeNavButtons();
+      if (state.watchImdbId) loadOnlineSubtitlesForWatch(true);
+    }
+
+    if (typeof d.duration === 'number' && Number.isFinite(d.duration) && d.duration > 60) {
+      const prevDur = state.playerDurationSec;
+      state.playerDurationSec = Number(d.duration);
+      if (
+        (!state.subAutoRefinedForDuration || Math.abs(state.playerDurationSec - prevDur) > 30) &&
+        state.onlineSubTracks.length > 0
+      ) {
+        state.subAutoRefinedForDuration = true;
+        const ranked = rankSubtitleTracks(state.onlineSubTracks, getSubtitleRankingContext());
+        state.onlineSubTracks = ranked;
+        populateSubTrackSelect(ranked, state.localSubLabel);
+        if (
+          !state.subUserManuallySelected &&
+          !state.subTranslating &&
+          state.activeSubTrackId !== 'local' &&
+          state.activeSubTrackId !== ''
+        ) {
+          const best = pickBestSubtitleTrack(ranked, state.watchSubLang);
+          if (best && best.id !== state.activeSubTrackId) {
+            void selectOnlineTrack(best, true, true);
+          }
+        }
+      }
+    }
+
+    if (typeof d.currentTime === 'number' && Number.isFinite(d.currentTime) && d.currentTime >= 0) {
+      state.playerTimeSec = Number(d.currentTime);
+      state.playerTimePerf = performance.now();
+      state.playerHasTimeSignal = true;
+      if (d.event === 'play' || d.event === 'timeupdate') {
+        state.playerPlaying = true;
+      } else if (d.event === 'pause' || d.event === 'ended') {
+        state.playerPlaying = false;
+      }
+      refreshActiveSubtitleCue();
     }
 
     const now = Date.now();
@@ -2229,6 +3318,12 @@ function bindEvents(): void {
 
     const openDialog = document.querySelector<HTMLDialogElement>('dialog[open]');
     if (e.key === 'Escape') {
+      if (els.watchStage.classList.contains('is-fs-fallback')) {
+        e.preventDefault();
+        exitFallbackFullscreen();
+        return;
+      }
+      if (getFullscreenElement()) return;
       if (!openDialog && !els.watchView.hidden) {
         e.preventDefault();
         leaveWatchMode(true);
@@ -2256,6 +3351,28 @@ function bindEvents(): void {
         e.preventDefault();
         stepEpisode(-1);
       }
+    } else if (e.key === 'c' || e.key === 'C') {
+      if (!els.watchView.hidden && state.subCues.length > 0) {
+        e.preventDefault();
+        state.subVisible = !state.subVisible;
+        syncSubtitleControlsUI();
+        refreshActiveSubtitleCue();
+      }
+    } else if (e.key === 'f' || e.key === 'F') {
+      if (!els.watchView.hidden) {
+        e.preventDefault();
+        toggleStageFullscreen();
+      }
+    } else if (e.key === '[') {
+      if (!els.watchView.hidden && state.subCues.length > 0) {
+        e.preventDefault();
+        adjustSubOffset(-0.25);
+      }
+    } else if (e.key === ']') {
+      if (!els.watchView.hidden && state.subCues.length > 0) {
+        e.preventDefault();
+        adjustSubOffset(0.25);
+      }
     }
   });
 
@@ -2268,9 +3385,14 @@ function bindEvents(): void {
 /* --- Boot --- */
 syncThemeUI(els.themeToggle);
 applyShowRatings();
+applySubtitleAndAiSettingsUI();
+syncServerAiStatusUI();
+syncSubtitleControlsUI();
 syncPaneTabs();
 bindEvents();
 syncWatchlistAndHistoryUI();
 loadSpotlight();
 loadTopChart('all');
-applyUrlRoute();
+void loadServerAiStatus().finally(() => {
+  applyUrlRoute();
+});

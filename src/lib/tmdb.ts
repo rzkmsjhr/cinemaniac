@@ -340,7 +340,7 @@ export async function fetchTitleDetails(
   mediaType: 'movie' | 'tv'
 ): Promise<TitleDetailsResponse> {
   return tmdbGet<TitleDetailsResponse>(`/${mediaType}/${id}`, {
-    append_to_response: 'credits,videos,recommendations',
+    append_to_response: 'credits,videos,recommendations,external_ids',
   });
 }
 
