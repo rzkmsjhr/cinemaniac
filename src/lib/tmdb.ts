@@ -7,7 +7,7 @@ import {
   TMDB_BASE,
   TV_GENRE_MAP,
 } from './constants';
-import { getCustomTmdbKey, loadExtrasCache, saveExtrasCache } from './storage';
+import { loadExtrasCache, saveExtrasCache } from './storage';
 import type {
   CollectionSummary,
   EpisodeItem,
@@ -19,7 +19,7 @@ import type {
 } from './types';
 
 function getApiKey(): string {
-  return getCustomTmdbKey() || DEFAULT_TMDB_KEY;
+  return String(import.meta.env.PUBLIC_TMDB_API_KEY || '').trim() || DEFAULT_TMDB_KEY;
 }
 
 export function todayISO(): string {

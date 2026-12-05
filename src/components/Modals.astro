@@ -1,5 +1,5 @@
 ---
-import { GEMINI_MODELS, GROQ_MODELS, SERVERS, SUBTITLE_LANGUAGES, SURPRISE_GENRES } from '../lib/constants';
+import { SERVERS, SUBTITLE_LANGUAGES, SURPRISE_GENRES } from '../lib/constants';
 ---
 
 <!-- YouTube Trailer Modal -->
@@ -78,97 +78,6 @@ import { GEMINI_MODELS, GROQ_MODELS, SERVERS, SUBTITLE_LANGUAGES, SURPRISE_GENRE
         <span class="switch-thumb"></span>
       </button>
     </div>
-
-    <div class="field-group">
-      <span class="field-label">AI Subtitle Translation Provider</span>
-      <p id="settings-ai-env-status" class="setting-desc">Checking server .env keys...</p>
-      <div class="provider-toggle-row" role="group" aria-label="AI translation provider">
-        <button type="button" id="settings-ai-provider-groq" class="btn btn-sm" aria-pressed="true">
-          Groq (Fast Free)
-        </button>
-        <button type="button" id="settings-ai-provider-gemini" class="btn btn-sm" aria-pressed="false">
-          Google Gemini
-        </button>
-      </div>
-    </div>
-
-    <div id="settings-groq-fields" class="field-group">
-      <label for="settings-groq-key" class="field-label">Groq API key</label>
-      <div class="field-row">
-        <input
-          id="settings-groq-key"
-          class="input"
-          type="password"
-          placeholder="gsk_..."
-          autocomplete="off"
-        />
-        <button type="button" id="settings-groq-key-toggle" class="btn">Show</button>
-      </div>
-      <label for="settings-groq-model" class="field-label">Groq model</label>
-      <select id="settings-groq-model" class="toolbar-select">
-        {GROQ_MODELS.map((m) => (
-          <option value={m.id}>{m.label}</option>
-        ))}
-      </select>
-    </div>
-
-    <div id="settings-gemini-fields" class="field-group" hidden>
-      <label for="settings-gemini-key" class="field-label">Gemini API key</label>
-      <div class="field-row">
-        <input
-          id="settings-gemini-key"
-          class="input"
-          type="password"
-          placeholder="AIzaSy..."
-          autocomplete="off"
-        />
-        <button type="button" id="settings-gemini-key-toggle" class="btn">Show</button>
-      </div>
-      <label for="settings-gemini-model" class="field-label">Gemini model</label>
-      <select id="settings-gemini-model" class="toolbar-select">
-        {GEMINI_MODELS.map((m) => (
-          <option value={m.id}>{m.label}</option>
-        ))}
-      </select>
-    </div>
-
-    <div class="setting-row">
-      <div class="setting-info">
-        <span class="setting-title" id="ai-fallback-label">Automatic backup failover</span>
-        <span class="setting-desc" id="ai-fallback-desc">Falls back across healthy models and your alternate key on rate limits or server errors.</span>
-      </div>
-      <button
-        type="button"
-        id="settings-ai-fallback-switch"
-        class="switch-btn"
-        role="switch"
-        aria-checked="true"
-        aria-labelledby="ai-fallback-label"
-        aria-describedby="ai-fallback-desc"
-      >
-        <span class="switch-thumb"></span>
-      </button>
-    </div>
-
-    <div class="field-row">
-      <button type="button" id="settings-ai-save-btn" class="btn btn-accent">Save AI Settings</button>
-      <button type="button" id="settings-ai-test-btn" class="btn">Test Connection</button>
-    </div>
-
-    <form id="apikey-form" class="field-group">
-      <label for="apikey-input" class="field-label">TMDB v3 API key (optional)</label>
-      <div class="field-row">
-        <input
-          id="apikey-input"
-          class="input"
-          type="text"
-          placeholder="Leave blank for built-in MovieDeck demo key"
-          autocomplete="off"
-        />
-        <button type="submit" class="btn btn-accent">Save key</button>
-        <button type="button" id="apikey-reset-btn" class="btn">Default</button>
-      </div>
-    </form>
 
     <div class="field-group">
       <span class="field-label">Backup &amp; local data</span>

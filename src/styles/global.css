@@ -2330,16 +2330,6 @@ dialog.flat-dialog::backdrop {
   flex: 1 1 200px;
 }
 
-.provider-toggle-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.provider-toggle-row .btn {
-  flex: 1 1 140px;
-}
-
 .field-feedback {
   margin: 0;
   padding: 8px 10px;

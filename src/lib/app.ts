@@ -1,7 +1,6 @@
 import {
   fetchServerAiStatus,
   hasAnyAiKey,
-  testAiConnection,
   translateSubtitleCues,
   type ServerAiStatus,
 } from './ai';
@@ -21,9 +20,7 @@ import {
   buildBackupPayload,
   clearHistoryStorage,
   clearWatchlistStorage,
-  getCustomTmdbKey,
   getHistoryEntry,
-  hasSavedAiSettings,
   importBackupPayload,
   loadHistory,
   loadSettings,
@@ -37,7 +34,6 @@ import {
   saveSubtitleLang,
   saveSubtitleSyncOffset,
   saveWatchlist,
-  setCustomTmdbKey,
   upsertHistoryEntry,
 } from './storage';
 import {
@@ -69,8 +65,6 @@ import {
   tmdbGet,
 } from './tmdb';
 import type {
-  AiProvider,
-  AiTranslationSettings,
   EpisodeItem,
   HistoryEntry,
   MediaItem,
@@ -183,7 +177,6 @@ const state = {
     groqConfigured: false,
     geminiConfigured: false,
   } as ServerAiStatus,
-  settingsDraftProvider: settings.ai.provider as AiProvider,
   selectedItem: null as MediaItem | null,
   selectedTrailerKey: null as string | null,
   watchItem: null as MediaItem | null,
@@ -331,23 +324,6 @@ const els = {
   settingsRatingsSwitch: byId<HTMLButtonElement>('settings-ratings-switch'),
   settingsSubLangSelect: byId<HTMLSelectElement>('settings-sub-lang-select'),
   settingsAiAutotranslateSwitch: byId<HTMLButtonElement>('settings-ai-autotranslate-switch'),
-  settingsAiEnvStatus: byId<HTMLElement>('settings-ai-env-status'),
-  settingsAiProviderGroq: byId<HTMLButtonElement>('settings-ai-provider-groq'),
-  settingsAiProviderGemini: byId<HTMLButtonElement>('settings-ai-provider-gemini'),
-  settingsGroqFields: byId<HTMLElement>('settings-groq-fields'),
-  settingsGroqKey: byId<HTMLInputElement>('settings-groq-key'),
-  settingsGroqKeyToggle: byId<HTMLButtonElement>('settings-groq-key-toggle'),
-  settingsGroqModel: byId<HTMLSelectElement>('settings-groq-model'),
-  settingsGeminiFields: byId<HTMLElement>('settings-gemini-fields'),
-  settingsGeminiKey: byId<HTMLInputElement>('settings-gemini-key'),
-  settingsGeminiKeyToggle: byId<HTMLButtonElement>('settings-gemini-key-toggle'),
-  settingsGeminiModel: byId<HTMLSelectElement>('settings-gemini-model'),
-  settingsAiFallbackSwitch: byId<HTMLButtonElement>('settings-ai-fallback-switch'),
-  settingsAiSaveBtn: byId<HTMLButtonElement>('settings-ai-save-btn'),
-  settingsAiTestBtn: byId<HTMLButtonElement>('settings-ai-test-btn'),
-  apikeyForm: byId<HTMLFormElement>('apikey-form'),
-  apikeyInput: byId<HTMLInputElement>('apikey-input'),
-  apikeyResetBtn: byId<HTMLButtonElement>('apikey-reset-btn'),
   backupExportBtn: byId<HTMLButtonElement>('backup-export-btn'),
   backupImportBtn: byId<HTMLButtonElement>('backup-import-btn'),
   backupImportInput: byId<HTMLInputElement>('backup-import-input'),
@@ -380,81 +356,28 @@ function applyShowRatings(): void {
   els.settingsRatingsSwitch.setAttribute('aria-checked', String(state.showRatings));
 }
 
-function syncAiProviderFieldsUI(): void {
-  const isGemini = state.settingsDraftProvider === 'gemini';
-  els.settingsAiProviderGroq.setAttribute('aria-pressed', String(!isGemini));
-  els.settingsAiProviderGemini.setAttribute('aria-pressed', String(isGemini));
-  els.settingsGroqFields.hidden = isGemini;
-  els.settingsGeminiFields.hidden = !isGemini;
-}
-
 function applySubtitleAndAiSettingsUI(): void {
   els.settingsSubLangSelect.value = state.subtitleLang;
   els.settingsAiAutotranslateSwitch.setAttribute('aria-checked', String(state.ai.autoTranslate));
-  els.settingsAiFallbackSwitch.setAttribute('aria-checked', String(state.ai.fallbackEnabled));
-  state.settingsDraftProvider = state.ai.provider;
-  syncAiProviderFieldsUI();
-  els.settingsGroqKey.value = state.ai.groqApiKey;
-  els.settingsGroqModel.value = state.ai.groqModel;
-  els.settingsGeminiKey.value = state.ai.geminiApiKey;
-  els.settingsGeminiModel.value = state.ai.geminiModel;
 }
 
-function readAiSettingsFromModal(): AiTranslationSettings {
+function buildSystemAiConfig(autoTranslate: boolean) {
   return {
-    provider: state.settingsDraftProvider,
-    groqApiKey: els.settingsGroqKey.value.trim(),
-    groqModel: els.settingsGroqModel.value || DEFAULT_AI_SETTINGS.groqModel,
-    geminiApiKey: els.settingsGeminiKey.value.trim(),
-    geminiModel: els.settingsGeminiModel.value || DEFAULT_AI_SETTINGS.geminiModel,
-    fallbackEnabled: els.settingsAiFallbackSwitch.getAttribute('aria-checked') === 'true',
-    autoTranslate: els.settingsAiAutotranslateSwitch.getAttribute('aria-checked') === 'true',
+    ...DEFAULT_AI_SETTINGS,
+    autoTranslate,
+    provider: state.serverAiStatus.defaultProvider || DEFAULT_AI_SETTINGS.provider,
+    groqModel: state.serverAiStatus.defaultGroqModel || DEFAULT_AI_SETTINGS.groqModel,
+    geminiModel: state.serverAiStatus.defaultGeminiModel || DEFAULT_AI_SETTINGS.geminiModel,
+    fallbackEnabled: true,
+    groqApiKey: '',
+    geminiApiKey: '',
   };
 }
 
-function syncServerAiStatusUI(): void {
-  const s = state.serverAiStatus;
-  if (!s.available) {
-    els.settingsAiEnvStatus.textContent =
-      'Running in static mode. Enter a Groq or Gemini key below.';
-    els.settingsGroqKey.placeholder = 'gsk_...';
-    els.settingsGeminiKey.placeholder = 'AIzaSy...';
-    return;
-  }
-
-  const active: string[] = [];
-  if (s.groqConfigured) active.push('Groq');
-  if (s.geminiConfigured) active.push('Gemini');
-
-  if (active.length) {
-    els.settingsAiEnvStatus.textContent = `Server .env keys active: ${active.join(', ')}. Leave key fields blank to use server keys.`;
-  } else {
-    els.settingsAiEnvStatus.textContent =
-      'Server .env has no AI keys yet. Add GROQ_API_KEY or GEMINI_API_KEY in .env, or enter a key below.';
-  }
-
-  els.settingsGroqKey.placeholder = s.groqConfigured
-    ? 'Using server .env key (optional override)'
-    : 'gsk_...';
-  els.settingsGeminiKey.placeholder = s.geminiConfigured
-    ? 'Using server .env key (optional override)'
-    : 'AIzaSy...';
-}
-
 async function loadServerAiStatus(): Promise<void> {
-  const status = await fetchServerAiStatus();
-  state.serverAiStatus = status;
-
-  if (status.available && !hasSavedAiSettings()) {
-    state.ai = {
-      ...state.ai,
-      provider: status.defaultProvider || state.ai.provider,
-      groqModel: status.defaultGroqModel || state.ai.groqModel,
-      geminiModel: status.defaultGeminiModel || state.ai.geminiModel,
-    };
-    applySubtitleAndAiSettingsUI();
-  }
-  syncServerAiStatusUI();
+  state.serverAiStatus = await fetchServerAiStatus();
+  state.ai = buildSystemAiConfig(state.ai.autoTranslate);
+  applySubtitleAndAiSettingsUI();
 }
 
 function showSettingsFeedback(message: string, isError = false): void {
@@ -1751,7 +1674,7 @@ async function runAiSubtitleTranslation(autoTriggered: boolean): Promise<void> {
   if (!hasAnyAiKey(state.ai, state.serverAiStatus)) {
     if (!autoTriggered) {
       setSubStatus(
-        `Add GROQ_API_KEY or GEMINI_API_KEY in .env (or Settings) to translate to ${langInfo.label}.`,
+        `Add GROQ_API_KEY or GEMINI_API_KEY in .env to translate to ${langInfo.label}.`,
         true
       );
     } else {
@@ -2962,7 +2885,6 @@ function bindEvents(): void {
   /* Settings & Backup Modal */
   els.settingsOpenBtn.addEventListener('click', () => {
     els.settingsServerSelect.value = state.preferredServer;
-    els.apikeyInput.value = getCustomTmdbKey();
     els.settingsFeedback.hidden = true;
     applyShowRatings();
     applySubtitleAndAiSettingsUI();
@@ -2997,95 +2919,11 @@ function bindEvents(): void {
   els.settingsAiAutotranslateSwitch.addEventListener('click', () => {
     const next = els.settingsAiAutotranslateSwitch.getAttribute('aria-checked') !== 'true';
     els.settingsAiAutotranslateSwitch.setAttribute('aria-checked', String(next));
-    state.ai = { ...state.ai, autoTranslate: next };
+    state.ai = buildSystemAiConfig(next);
     saveAiSettings(state.ai);
     showSettingsFeedback(
       next ? 'Automatic AI subtitle translation enabled.' : 'Automatic AI subtitle translation disabled.'
     );
-  });
-
-  els.settingsAiProviderGroq.addEventListener('click', () => {
-    state.settingsDraftProvider = 'groq';
-    syncAiProviderFieldsUI();
-  });
-
-  els.settingsAiProviderGemini.addEventListener('click', () => {
-    state.settingsDraftProvider = 'gemini';
-    syncAiProviderFieldsUI();
-  });
-
-  els.settingsGroqKeyToggle.addEventListener('click', () => {
-    const show = els.settingsGroqKey.type === 'password';
-    els.settingsGroqKey.type = show ? 'text' : 'password';
-    els.settingsGroqKeyToggle.textContent = show ? 'Hide' : 'Show';
-  });
-
-  els.settingsGeminiKeyToggle.addEventListener('click', () => {
-    const show = els.settingsGeminiKey.type === 'password';
-    els.settingsGeminiKey.type = show ? 'text' : 'password';
-    els.settingsGeminiKeyToggle.textContent = show ? 'Hide' : 'Show';
-  });
-
-  els.settingsAiFallbackSwitch.addEventListener('click', () => {
-    const next = els.settingsAiFallbackSwitch.getAttribute('aria-checked') !== 'true';
-    els.settingsAiFallbackSwitch.setAttribute('aria-checked', String(next));
-  });
-
-  els.settingsAiSaveBtn.addEventListener('click', () => {
-    state.ai = readAiSettingsFromModal();
-    saveAiSettings(state.ai);
-    showSettingsFeedback(
-      `AI translation settings saved (${state.ai.provider === 'gemini' ? 'Google Gemini' : 'Groq'}).`
-    );
-  });
-
-  els.settingsAiTestBtn.addEventListener('click', async () => {
-    const draft = readAiSettingsFromModal();
-    const apiKey = draft.provider === 'gemini' ? draft.geminiApiKey : draft.groqApiKey;
-    const model = draft.provider === 'gemini' ? draft.geminiModel : draft.groqModel;
-    els.settingsAiTestBtn.disabled = true;
-    els.settingsAiTestBtn.textContent = 'Testing...';
-    try {
-      const result = await testAiConnection(
-        draft.provider,
-        apiKey,
-        model,
-        state.serverAiStatus.available
-      );
-      state.ai = draft;
-      saveAiSettings(draft);
-      const label = draft.provider === 'gemini' ? 'Gemini' : 'Groq';
-      showSettingsFeedback(
-        result.usedServerKey
-          ? `${label} server .env key connection successful. Settings saved.`
-          : `${label} connection successful. Settings saved.`
-      );
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Connection failed.';
-      showSettingsFeedback(msg, true);
-    } finally {
-      els.settingsAiTestBtn.disabled = false;
-      els.settingsAiTestBtn.textContent = 'Test Connection';
-    }
-  });
-
-  els.apikeyForm.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const val = els.apikeyInput.value.trim();
-    setCustomTmdbKey(val);
-    showSettingsFeedback(val ? 'Custom TMDB key saved. Reloading feeds.' : 'Using built-in MovieDeck demo key.');
-    loadSpotlight();
-    loadTopChart(state.chartType);
-    loadCatalog(1, false);
-  });
-
-  els.apikeyResetBtn.addEventListener('click', () => {
-    els.apikeyInput.value = '';
-    setCustomTmdbKey('');
-    showSettingsFeedback('Reset to built-in MovieDeck demo key. Reloading feeds.');
-    loadSpotlight();
-    loadTopChart(state.chartType);
-    loadCatalog(1, false);
   });
 
   els.backupExportBtn.addEventListener('click', () => {
@@ -3118,7 +2956,7 @@ function bindEvents(): void {
       state.showRatings = refreshed.showRatings;
       state.subtitleLang = refreshed.subtitleLang;
       state.watchSubLang = refreshed.subtitleLang;
-      state.ai = refreshed.ai;
+      state.ai = buildSystemAiConfig(refreshed.ai.autoTranslate);
       els.settingsServerSelect.value = state.preferredServer;
       els.subLangSelect.value = state.watchSubLang;
       applyShowRatings();
@@ -3150,11 +2988,10 @@ function bindEvents(): void {
     state.showRatings = true;
     state.subtitleLang = 'en';
     state.watchSubLang = 'en';
-    state.ai = { ...DEFAULT_AI_SETTINGS };
+    state.ai = buildSystemAiConfig(DEFAULT_AI_SETTINGS.autoTranslate);
     state.subOffsetSec = 0;
     els.settingsServerSelect.value = state.preferredServer;
     els.subLangSelect.value = 'en';
-    els.apikeyInput.value = '';
     applyShowRatings();
     applySubtitleAndAiSettingsUI();
     syncSubtitleControlsUI();
@@ -3343,7 +3180,6 @@ function bindEvents(): void {
 syncThemeUI(els.themeToggle);
 applyShowRatings();
 applySubtitleAndAiSettingsUI();
-syncServerAiStatusUI();
 syncSubtitleControlsUI();
 syncPaneTabs();
 bindEvents();
