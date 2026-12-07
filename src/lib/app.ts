@@ -303,8 +303,8 @@ const els = {
   fsSubSyncReset: byId<HTMLButtonElement>('fs-sub-sync-reset'),
   fsSubSyncPlus: byId<HTMLButtonElement>('fs-sub-sync-plus'),
   fsSubToggleBtn: byId<HTMLButtonElement>('fs-sub-toggle-btn'),
-  fsNativeBtn: byId<HTMLButtonElement>('fs-native-btn'),
-  fsExitBtn: byId<HTMLButtonElement>('fs-exit-btn'),
+  fsScreenBtn: byId<HTMLButtonElement>('fs-screen-btn'),
+  stageFsHotspot: byId<HTMLButtonElement>('stage-fs-hotspot'),
   episodeSection: byId<HTMLElement>('episode-section'),
   seasonSelect: byId<HTMLSelectElement>('season-select'),
   prevEpBtn: byId<HTMLButtonElement>('prev-ep-btn'),
@@ -1978,6 +1978,7 @@ function renderWatchIframe(): void {
   frame.setAttribute('allow', 'autoplay; fullscreen; encrypted-media; picture-in-picture');
   frame.referrerPolicy = 'origin';
   els.watchIframeSlot.appendChild(frame);
+  els.stageFsHotspot.hidden = !supportsLiveSubSync();
 
   els.watchServerSelect.value = state.watchServer;
 
@@ -1990,6 +1991,7 @@ function renderWatchIframe(): void {
 function renderUpcomingStage(item: MediaItem, upcomingLong: string, trailerKey: string | null): void {
   els.watchServerSelect.value = state.watchServer;
   els.watchIframeSlot.textContent = '';
+  els.stageFsHotspot.hidden = true;
 
   const box = document.createElement('div');
   box.className = 'upcoming-stage';
@@ -2367,6 +2369,7 @@ let fsAttemptAt = 0;
 let fsFallbackTimer = 0;
 let wasStageNativeFs = false;
 let upgradingIframeFs = false;
+let nativeFsFailed = false;
 let fsHudTimer = 0;
 
 function clearFsFallbackTimer(): void {
@@ -2374,6 +2377,15 @@ function clearFsFallbackTimer(): void {
     window.clearTimeout(fsFallbackTimer);
     fsFallbackTimer = 0;
   }
+}
+
+function shouldOfferTrueFs(): boolean {
+  return (
+    els.watchStage.classList.contains('is-fs-fallback') &&
+    getFullscreenElement() !== els.watchStage &&
+    document.fullscreenEnabled !== false &&
+    !nativeFsFailed
+  );
 }
 
 function pokeFsHud(): void {
@@ -2393,7 +2405,17 @@ function syncFullscreenUI(): void {
   const active = nativeStage || fallbackStage;
   els.subFsBtn.setAttribute('aria-pressed', String(active));
   els.subFsBtn.textContent = active ? 'Exit FS' : 'Fullscreen';
-  els.fsNativeBtn.hidden = !(fallbackStage && document.fullscreenEnabled !== false);
+  els.stageFsHotspot.setAttribute('aria-pressed', String(active));
+  els.stageFsHotspot.title = active ? 'Exit fullscreen (Esc)' : 'Fullscreen with subtitles (F)';
+  if (shouldOfferTrueFs()) {
+    els.fsScreenBtn.textContent = 'True FS';
+    els.fsScreenBtn.setAttribute('aria-label', 'Switch to true fullscreen with subtitles');
+    els.fsScreenBtn.title = 'Switch to native monitor fullscreen with subtitles';
+  } else {
+    els.fsScreenBtn.textContent = 'Exit FS';
+    els.fsScreenBtn.setAttribute('aria-label', 'Exit fullscreen');
+    els.fsScreenBtn.title = 'Exit fullscreen (Esc)';
+  }
 }
 
 function isStageFullscreen(): boolean {
@@ -2416,6 +2438,7 @@ function enterFallbackFullscreen(): void {
 function exitFallbackFullscreen(): void {
   clearFsFallbackTimer();
   fsAttemptAt = 0;
+  nativeFsFailed = false;
   els.watchStage.classList.remove('is-fs-fallback');
   document.documentElement.classList.remove('fs-fallback-active');
   syncFullscreenUI();
@@ -2426,6 +2449,7 @@ function toggleStageFullscreen(): void {
   if (isStageFullscreen()) {
     wasStageNativeFs = false;
     upgradingIframeFs = false;
+    nativeFsFailed = false;
     exitFallbackFullscreen();
     if (getFullscreenElement() === els.watchStage) {
       exitAnyFullscreen();
@@ -2435,6 +2459,7 @@ function toggleStageFullscreen(): void {
   }
 
   if (document.fullscreenEnabled === false) {
+    nativeFsFailed = true;
     enterFallbackFullscreen();
     return;
   }
@@ -2451,26 +2476,41 @@ function toggleStageFullscreen(): void {
       !els.watchStage.classList.contains('is-fs-fallback') &&
       !els.watchView.hidden
     ) {
+      nativeFsFailed = true;
       enterFallbackFullscreen();
     }
   }, 250);
 
-  requestStageFullscreen().catch(() => {
-    if (fsAttemptAt === attemptStamp && !els.watchView.hidden) {
-      enterFallbackFullscreen();
-    }
-  });
+  requestStageFullscreen()
+    .then(() => {
+      if (
+        fsAttemptAt === attemptStamp &&
+        getFullscreenElement() !== els.watchStage &&
+        !els.watchView.hidden
+      ) {
+        nativeFsFailed = true;
+        enterFallbackFullscreen();
+      }
+    })
+    .catch(() => {
+      if (fsAttemptAt === attemptStamp && !els.watchView.hidden) {
+        nativeFsFailed = true;
+        enterFallbackFullscreen();
+      }
+    });
 }
 
 function leaveWatchMode(updateUrl = true): void {
   if (els.watchView.hidden) return;
   wasStageNativeFs = false;
   upgradingIframeFs = false;
+  nativeFsFailed = false;
   exitFallbackFullscreen();
   if (getFullscreenElement() === els.watchStage) {
     exitAnyFullscreen();
   }
   syncFullscreenUI();
+  els.stageFsHotspot.hidden = true;
   resetWatchSubtitles(true);
   els.watchView.hidden = true;
   els.browseView.hidden = false;
@@ -2743,6 +2783,7 @@ function bindEvents(): void {
     if (fsEl === els.watchStage) {
       wasStageNativeFs = true;
       upgradingIframeFs = false;
+      nativeFsFailed = false;
       clearFsFallbackTimer();
       fsAttemptAt = 0;
       els.watchStage.classList.remove('is-fs-fallback');
@@ -2791,6 +2832,7 @@ function bindEvents(): void {
         return;
       }
       if (fsAttemptAt > 0 && performance.now() - fsAttemptAt < 500 && !els.watchView.hidden) {
+        nativeFsFailed = true;
         enterFallbackFullscreen();
         return;
       }
@@ -2806,6 +2848,7 @@ function bindEvents(): void {
 
   const handleFullscreenError = (): void => {
     if (fsAttemptAt > 0 && !els.watchView.hidden) {
+      nativeFsFailed = true;
       enterFallbackFullscreen();
     }
   };
@@ -2976,6 +3019,10 @@ function bindEvents(): void {
     toggleStageFullscreen();
   });
 
+  els.stageFsHotspot.addEventListener('click', () => {
+    toggleStageFullscreen();
+  });
+
   els.fsSubSyncMinus.addEventListener('click', () => {
     adjustSubOffset(-0.25);
     pokeFsHud();
@@ -2999,23 +3046,47 @@ function bindEvents(): void {
     pokeFsHud();
   });
 
-  els.fsNativeBtn.addEventListener('click', () => {
-    requestStageFullscreen()
-      .then(() => {
-        if (getFullscreenElement() === els.watchStage) {
-          els.watchStage.classList.remove('is-fs-fallback');
-          document.documentElement.classList.remove('fs-fallback-active');
+  els.fsScreenBtn.addEventListener('click', () => {
+    if (shouldOfferTrueFs()) {
+      const upgradeStamp = performance.now();
+      fsAttemptAt = upgradeStamp;
+      const upgradeTimer = window.setTimeout(() => {
+        if (fsAttemptAt === upgradeStamp && getFullscreenElement() !== els.watchStage) {
+          fsAttemptAt = 0;
+          nativeFsFailed = true;
+          syncFullscreenUI();
+          pokeFsHud();
         }
-        syncFullscreenUI();
-      })
-      .catch(() => {
-        syncFullscreenUI();
-      });
-  });
+      }, 350);
 
-  els.fsExitBtn.addEventListener('click', () => {
+      requestStageFullscreen()
+        .then(() => {
+          window.clearTimeout(upgradeTimer);
+          if (getFullscreenElement() === els.watchStage) {
+            fsAttemptAt = 0;
+            nativeFsFailed = false;
+            els.watchStage.classList.remove('is-fs-fallback');
+            document.documentElement.classList.remove('fs-fallback-active');
+          } else {
+            fsAttemptAt = 0;
+            nativeFsFailed = true;
+          }
+          syncFullscreenUI();
+          pokeFsHud();
+        })
+        .catch(() => {
+          window.clearTimeout(upgradeTimer);
+          fsAttemptAt = 0;
+          nativeFsFailed = true;
+          syncFullscreenUI();
+          pokeFsHud();
+        });
+      return;
+    }
+
     wasStageNativeFs = false;
     upgradingIframeFs = false;
+    nativeFsFailed = false;
     exitFallbackFullscreen();
     if (getFullscreenElement()) {
       exitAnyFullscreen();

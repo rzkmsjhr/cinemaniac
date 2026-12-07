@@ -2014,6 +2014,30 @@ html[data-theme="dark"] .sync-pill-label {
   }
 }
 
+.stage-fs-hotspot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 54px;
+  height: 52px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  z-index: 2147483646;
+  transform: translateZ(0);
+  cursor: pointer;
+}
+
+.stage-fs-hotspot[hidden] {
+  display: none;
+}
+
+.stage-fs-hotspot:focus-visible {
+  outline: 2px solid #5ee0ff;
+  outline-offset: -3px;
+  border-radius: var(--radius);
+}
+
 html.fs-fallback-active .topbar,
 html.fs-fallback-active .mobile-nav,
 html.fs-fallback-active .pane-left,

@@ -354,23 +354,23 @@ import { BACKDROP_FALLBACK, SERVERS, SUBTITLE_LANGUAGES } from '../lib/constants
               </button>
               <button
                 type="button"
-                id="fs-native-btn"
+                id="fs-screen-btn"
                 class="fs-hud-btn"
-                hidden
-                title="Switch to native monitor fullscreen with subtitles"
-              >
-                True FS
-              </button>
-              <button
-                type="button"
-                id="fs-exit-btn"
-                class="fs-hud-btn fs-hud-exit"
                 aria-label="Exit fullscreen"
                 title="Exit fullscreen (Esc)"
               >
                 Exit FS
               </button>
             </div>
+            <button
+              type="button"
+              id="stage-fs-hotspot"
+              class="stage-fs-hotspot"
+              aria-pressed="false"
+              aria-label="Toggle fullscreen with subtitles"
+              title="Fullscreen with subtitles (F)"
+              hidden
+            ></button>
           </div>
         </div>
 
