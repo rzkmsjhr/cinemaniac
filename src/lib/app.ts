@@ -21,6 +21,7 @@ import {
   clearHistoryStorage,
   clearWatchlistStorage,
   getHistoryEntry,
+  hasManualSubtitleLang,
   importBackupPayload,
   loadHistory,
   loadSettings,
@@ -36,6 +37,7 @@ import {
   saveWatchlist,
   upsertHistoryEntry,
 } from './storage';
+import { detectClientDefaultSubtitleLang, fetchServerGeoDefaultLang } from './geo';
 import {
   fetchSubtitleTrack,
   findActiveSubtitleState,
@@ -289,12 +291,20 @@ const els = {
   subSyncPlus: byId<HTMLButtonElement>('sub-sync-plus'),
   subToggleBtn: byId<HTMLButtonElement>('sub-toggle-btn'),
   subToolsToggleBtn: byId<HTMLButtonElement>('sub-tools-toggle-btn'),
+  subFsBtn: byId<HTMLButtonElement>('sub-fs-btn'),
   subToolsDrawer: byId<HTMLElement>('sub-tools-drawer'),
   subStatus: byId<HTMLElement>('sub-status'),
   watchStage: byId<HTMLElement>('watch-stage'),
   watchIframeSlot: byId<HTMLElement>('watch-iframe-slot'),
   subOverlay: byId<HTMLElement>('sub-overlay'),
   subOverlayText: byId<HTMLElement>('sub-overlay-text'),
+  stageFsHud: byId<HTMLElement>('stage-fs-hud'),
+  fsSubSyncMinus: byId<HTMLButtonElement>('fs-sub-sync-minus'),
+  fsSubSyncReset: byId<HTMLButtonElement>('fs-sub-sync-reset'),
+  fsSubSyncPlus: byId<HTMLButtonElement>('fs-sub-sync-plus'),
+  fsSubToggleBtn: byId<HTMLButtonElement>('fs-sub-toggle-btn'),
+  fsNativeBtn: byId<HTMLButtonElement>('fs-native-btn'),
+  fsExitBtn: byId<HTMLButtonElement>('fs-exit-btn'),
   episodeSection: byId<HTMLElement>('episode-section'),
   seasonSelect: byId<HTMLSelectElement>('season-select'),
   prevEpBtn: byId<HTMLButtonElement>('prev-ep-btn'),
@@ -374,10 +384,31 @@ function buildSystemAiConfig(autoTranslate: boolean) {
   };
 }
 
+let geoDefaultSubtitleLang: SubtitleLang = detectClientDefaultSubtitleLang();
+
 async function loadServerAiStatus(): Promise<void> {
   state.serverAiStatus = await fetchServerAiStatus();
   state.ai = buildSystemAiConfig(state.ai.autoTranslate);
   applySubtitleAndAiSettingsUI();
+}
+
+async function syncVisitorGeoDefaultLang(): Promise<void> {
+  const geo = await fetchServerGeoDefaultLang();
+  if (!geo || !geo.detected) return;
+  geoDefaultSubtitleLang = geo.defaultLang;
+  if (hasManualSubtitleLang()) return;
+  if (state.subtitleLang === geo.defaultLang) return;
+
+  state.subtitleLang = geo.defaultLang;
+  if (!state.subUserManuallySelected) {
+    state.watchSubLang = geo.defaultLang;
+  }
+  applySubtitleAndAiSettingsUI();
+  syncSubtitleControlsUI();
+
+  if (!els.watchView.hidden && !state.subUserManuallySelected && state.onlineSubTracks.length > 0) {
+    void probeAndSelectBestSubtitle(true, state.subSearchReqId);
+  }
 }
 
 function showSettingsFeedback(message: string, isError = false): void {
@@ -1560,6 +1591,19 @@ function syncSubtitleControlsUI(): void {
 
   els.subToggleBtn.disabled = !hasCues;
   els.subToggleBtn.setAttribute('aria-pressed', String(state.subVisible && hasCues));
+
+  const syncAria = modified
+    ? `Sync offset ${formattedSync}, click to reset to 0.00s`
+    : 'Subtitle sync offset 0.00s';
+  els.fsSubSyncMinus.disabled = !hasCues;
+  els.fsSubSyncPlus.disabled = !hasCues;
+  els.fsSubSyncReset.textContent = formattedSync;
+  els.fsSubSyncReset.disabled = !hasCues || !modified;
+  els.fsSubSyncReset.classList.toggle('is-modified', modified);
+  els.fsSubSyncReset.setAttribute('aria-label', syncAria);
+  els.fsSubToggleBtn.disabled = !hasCues;
+  els.fsSubToggleBtn.setAttribute('aria-pressed', String(state.subVisible && hasCues));
+
   els.subTranslateBtn.disabled = state.subSourceCues.length === 0 || state.subTranslating;
   els.subTranslateBtn.textContent = state.subTranslating ? 'Translating...' : 'AI Translate';
 
@@ -2321,12 +2365,35 @@ function requestStageFullscreen(): Promise<void> {
 
 let fsAttemptAt = 0;
 let fsFallbackTimer = 0;
+let wasStageNativeFs = false;
+let upgradingIframeFs = false;
+let fsHudTimer = 0;
 
 function clearFsFallbackTimer(): void {
   if (fsFallbackTimer) {
     window.clearTimeout(fsFallbackTimer);
     fsFallbackTimer = 0;
   }
+}
+
+function pokeFsHud(): void {
+  els.stageFsHud.classList.add('is-active');
+  if (fsHudTimer) {
+    window.clearTimeout(fsHudTimer);
+  }
+  fsHudTimer = window.setTimeout(() => {
+    fsHudTimer = 0;
+    els.stageFsHud.classList.remove('is-active');
+  }, 3200);
+}
+
+function syncFullscreenUI(): void {
+  const nativeStage = getFullscreenElement() === els.watchStage;
+  const fallbackStage = els.watchStage.classList.contains('is-fs-fallback');
+  const active = nativeStage || fallbackStage;
+  els.subFsBtn.setAttribute('aria-pressed', String(active));
+  els.subFsBtn.textContent = active ? 'Exit FS' : 'Fullscreen';
+  els.fsNativeBtn.hidden = !(fallbackStage && document.fullscreenEnabled !== false);
 }
 
 function isStageFullscreen(): boolean {
@@ -2341,6 +2408,8 @@ function enterFallbackFullscreen(): void {
   fsAttemptAt = 0;
   els.watchStage.classList.add('is-fs-fallback');
   document.documentElement.classList.add('fs-fallback-active');
+  syncFullscreenUI();
+  pokeFsHud();
   refreshActiveSubtitleCue();
 }
 
@@ -2349,15 +2418,19 @@ function exitFallbackFullscreen(): void {
   fsAttemptAt = 0;
   els.watchStage.classList.remove('is-fs-fallback');
   document.documentElement.classList.remove('fs-fallback-active');
+  syncFullscreenUI();
   refreshActiveSubtitleCue();
 }
 
 function toggleStageFullscreen(): void {
   if (isStageFullscreen()) {
+    wasStageNativeFs = false;
+    upgradingIframeFs = false;
     exitFallbackFullscreen();
     if (getFullscreenElement() === els.watchStage) {
       exitAnyFullscreen();
     }
+    syncFullscreenUI();
     return;
   }
 
@@ -2391,10 +2464,13 @@ function toggleStageFullscreen(): void {
 
 function leaveWatchMode(updateUrl = true): void {
   if (els.watchView.hidden) return;
+  wasStageNativeFs = false;
+  upgradingIframeFs = false;
   exitFallbackFullscreen();
   if (getFullscreenElement() === els.watchStage) {
     exitAnyFullscreen();
   }
+  syncFullscreenUI();
   resetWatchSubtitles(true);
   els.watchView.hidden = true;
   els.browseView.hidden = false;
@@ -2665,27 +2741,66 @@ function bindEvents(): void {
   const handleFullscreenChange = (): void => {
     const fsEl = getFullscreenElement();
     if (fsEl === els.watchStage) {
+      wasStageNativeFs = true;
+      upgradingIframeFs = false;
       clearFsFallbackTimer();
       fsAttemptAt = 0;
       els.watchStage.classList.remove('is-fs-fallback');
       document.documentElement.classList.remove('fs-fallback-active');
+      syncFullscreenUI();
+      pokeFsHud();
       refreshActiveSubtitleCue();
       return;
     }
 
-    if (!fsEl && fsAttemptAt > 0 && performance.now() - fsAttemptAt < 500 && !els.watchView.hidden) {
-      enterFallbackFullscreen();
+    const iframe = els.watchIframeSlot.querySelector('iframe');
+    if (iframe && fsEl === iframe && !els.watchView.hidden) {
+      if (wasStageNativeFs || els.watchStage.classList.contains('is-fs-fallback')) {
+        wasStageNativeFs = false;
+        upgradingIframeFs = false;
+        exitFallbackFullscreen();
+        exitAnyFullscreen();
+        syncFullscreenUI();
+        refreshActiveSubtitleCue();
+        return;
+      }
+
+      requestStageFullscreen()
+        .then(() => {
+          if (getFullscreenElement() !== els.watchStage && !els.watchView.hidden) {
+            upgradingIframeFs = true;
+            enterFallbackFullscreen();
+            exitAnyFullscreen();
+          }
+        })
+        .catch(() => {
+          if (!els.watchView.hidden) {
+            upgradingIframeFs = true;
+            enterFallbackFullscreen();
+            exitAnyFullscreen();
+          }
+        });
       return;
     }
 
-    const iframe = els.watchIframeSlot.querySelector('iframe');
-    if (iframe && fsEl === iframe && state.subVisible && state.subCues.length > 0) {
-      requestStageFullscreen().catch(() => {
-        setSubStatus(
-          'Player fullscreen hides custom subtitles. Press F for fullscreen so subtitles stay visible.'
-        );
-      });
+    if (!fsEl) {
+      if (upgradingIframeFs) {
+        upgradingIframeFs = false;
+        syncFullscreenUI();
+        refreshActiveSubtitleCue();
+        return;
+      }
+      if (fsAttemptAt > 0 && performance.now() - fsAttemptAt < 500 && !els.watchView.hidden) {
+        enterFallbackFullscreen();
+        return;
+      }
+      wasStageNativeFs = false;
+      syncFullscreenUI();
+      refreshActiveSubtitleCue();
+      return;
     }
+
+    syncFullscreenUI();
     refreshActiveSubtitleCue();
   };
 
@@ -2857,6 +2972,63 @@ function bindEvents(): void {
     refreshActiveSubtitleCue();
   });
 
+  els.subFsBtn.addEventListener('click', () => {
+    toggleStageFullscreen();
+  });
+
+  els.fsSubSyncMinus.addEventListener('click', () => {
+    adjustSubOffset(-0.25);
+    pokeFsHud();
+  });
+
+  els.fsSubSyncReset.addEventListener('click', () => {
+    adjustSubOffset(null);
+    pokeFsHud();
+  });
+
+  els.fsSubSyncPlus.addEventListener('click', () => {
+    adjustSubOffset(0.25);
+    pokeFsHud();
+  });
+
+  els.fsSubToggleBtn.addEventListener('click', () => {
+    if (!state.subCues.length) return;
+    state.subVisible = !state.subVisible;
+    syncSubtitleControlsUI();
+    refreshActiveSubtitleCue();
+    pokeFsHud();
+  });
+
+  els.fsNativeBtn.addEventListener('click', () => {
+    requestStageFullscreen()
+      .then(() => {
+        if (getFullscreenElement() === els.watchStage) {
+          els.watchStage.classList.remove('is-fs-fallback');
+          document.documentElement.classList.remove('fs-fallback-active');
+        }
+        syncFullscreenUI();
+      })
+      .catch(() => {
+        syncFullscreenUI();
+      });
+  });
+
+  els.fsExitBtn.addEventListener('click', () => {
+    wasStageNativeFs = false;
+    upgradingIframeFs = false;
+    exitFallbackFullscreen();
+    if (getFullscreenElement()) {
+      exitAnyFullscreen();
+    }
+    syncFullscreenUI();
+  });
+
+  els.watchStage.addEventListener('mousemove', () => {
+    if (isStageFullscreen()) {
+      pokeFsHud();
+    }
+  });
+
   /* Right Pane controls */
   els.selectedWatchBtn.addEventListener('click', () => {
     if (state.selectedItem) enterWatchMode(state.selectedItem, 1, 1, state.preferredServer, true);
@@ -2914,6 +3086,9 @@ function bindEvents(): void {
     els.subLangSelect.value = lang;
     const info = getTargetLangInfo(lang);
     showSettingsFeedback(`Default subtitle language set to ${info.label}.`);
+    if (!els.watchView.hidden && !state.subUserManuallySelected && state.onlineSubTracks.length > 0) {
+      void probeAndSelectBestSubtitle(true, state.subSearchReqId);
+    }
   });
 
   els.settingsAiAutotranslateSwitch.addEventListener('click', () => {
@@ -2986,12 +3161,12 @@ function bindEvents(): void {
     state.history = [];
     state.preferredServer = SERVERS[0].key;
     state.showRatings = true;
-    state.subtitleLang = 'en';
-    state.watchSubLang = 'en';
+    state.subtitleLang = geoDefaultSubtitleLang;
+    state.watchSubLang = geoDefaultSubtitleLang;
     state.ai = buildSystemAiConfig(DEFAULT_AI_SETTINGS.autoTranslate);
     state.subOffsetSec = 0;
     els.settingsServerSelect.value = state.preferredServer;
-    els.subLangSelect.value = 'en';
+    els.subLangSelect.value = geoDefaultSubtitleLang;
     applyShowRatings();
     applySubtitleAndAiSettingsUI();
     syncSubtitleControlsUI();
@@ -3181,11 +3356,12 @@ syncThemeUI(els.themeToggle);
 applyShowRatings();
 applySubtitleAndAiSettingsUI();
 syncSubtitleControlsUI();
+syncFullscreenUI();
 syncPaneTabs();
 bindEvents();
 syncWatchlistAndHistoryUI();
 loadSpotlight();
 loadTopChart('all');
-void loadServerAiStatus().finally(() => {
+void Promise.allSettled([loadServerAiStatus(), syncVisitorGeoDefaultLang()]).finally(() => {
   applyUrlRoute();
 });

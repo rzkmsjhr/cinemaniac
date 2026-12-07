@@ -1830,20 +1830,30 @@ html[data-theme="dark"] .sync-pill-label {
   max-height: 520px;
   margin: 0 auto;
   background: #0d0d0d;
+  isolation: isolate;
 }
 
 .embed-stage:fullscreen,
-.embed-stage:-webkit-full-screen,
+.embed-stage:-webkit-full-screen {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  aspect-ratio: auto;
+  background: #000000;
+  isolation: isolate;
+}
+
 .embed-stage.is-fs-fallback {
   position: fixed;
   inset: 0;
-  z-index: 9999;
+  z-index: 99999;
   aspect-ratio: auto;
   max-height: none;
   width: 100vw;
   height: 100vh;
   height: 100dvh;
   background: #000000;
+  isolation: isolate;
 }
 
 .watch-iframe-slot {
@@ -1865,7 +1875,8 @@ html[data-theme="dark"] .sync-pill-label {
   position: absolute;
   inset-inline: 5%;
   bottom: 11%;
-  z-index: 20;
+  z-index: 2147483647;
+  transform: translateZ(0);
   contain: layout style;
   pointer-events: none;
   display: flex;
@@ -1879,7 +1890,128 @@ html[data-theme="dark"] .sync-pill-label {
   position: absolute;
   inset-inline: 6%;
   bottom: 9%;
-  z-index: 20;
+  z-index: 2147483647;
+  transform: translateZ(0);
+}
+
+.stage-fs-hud {
+  display: none;
+}
+
+.embed-stage:fullscreen .stage-fs-hud,
+.embed-stage:-webkit-full-screen .stage-fs-hud,
+.embed-stage.is-fs-fallback .stage-fs-hud {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2147483647;
+  transform: translateZ(0);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  max-width: calc(100% - 24px);
+  padding: 5px 7px;
+  border-radius: var(--radius);
+  background: rgba(13, 13, 13, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  opacity: 0.28;
+  transition: opacity 0.2s ease;
+}
+
+.embed-stage:fullscreen .stage-fs-hud:hover,
+.embed-stage:fullscreen .stage-fs-hud:focus-within,
+.embed-stage:fullscreen .stage-fs-hud.is-active,
+.embed-stage:-webkit-full-screen .stage-fs-hud:hover,
+.embed-stage:-webkit-full-screen .stage-fs-hud:focus-within,
+.embed-stage:-webkit-full-screen .stage-fs-hud.is-active,
+.embed-stage.is-fs-fallback .stage-fs-hud:hover,
+.embed-stage.is-fs-fallback .stage-fs-hud:focus-within,
+.embed-stage.is-fs-fallback .stage-fs-hud.is-active {
+  opacity: 1;
+}
+
+.stage-fs-hud .fs-sync-pill {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  padding: 0 3px;
+}
+
+.stage-fs-hud .sync-pill-btn,
+.stage-fs-hud .sync-pill-val {
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.stage-fs-hud .sync-pill-btn:disabled,
+.stage-fs-hud .sync-pill-val:disabled {
+  color: rgba(255, 255, 255, 0.55);
+  cursor: default;
+}
+
+.stage-fs-hud .sync-pill-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.stage-fs-hud .sync-pill-val.is-modified {
+  color: #5ee0ff;
+}
+
+.stage-fs-hud .sync-pill-val.is-modified:hover:not(:disabled) {
+  background: rgba(94, 224, 255, 0.16);
+}
+
+.fs-hud-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+  padding: 3px 9px;
+  border-radius: var(--radius);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.fs-hud-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.fs-hud-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.fs-hud-btn[aria-pressed="true"] {
+  background: #0e7d96;
+  border-color: #0e7d96;
+  color: #ffffff;
+}
+
+.fs-hud-btn:focus-visible,
+.stage-fs-hud .sync-pill-btn:focus-visible,
+.stage-fs-hud .sync-pill-val:focus-visible {
+  outline: 2px solid #5ee0ff;
+  outline-offset: 2px;
+}
+
+.fs-hud-btn[hidden] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .embed-stage:fullscreen .stage-fs-hud,
+  .embed-stage:-webkit-full-screen .stage-fs-hud,
+  .embed-stage.is-fs-fallback .stage-fs-hud {
+    transition: none;
+  }
 }
 
 html.fs-fallback-active .topbar,
@@ -2651,6 +2783,29 @@ dialog.flat-dialog::backdrop {
     height: 36px;
     min-height: 36px;
     font-size: 0.8rem;
+  }
+
+  .stage-fs-hud .fs-sync-pill {
+    height: 46px;
+    min-height: 46px;
+  }
+
+  .stage-fs-hud .fs-hud-btn {
+    min-height: 44px;
+    padding: 8px 12px;
+    font-size: 0.8rem;
+  }
+
+  .stage-fs-hud .sync-pill-btn {
+    width: 40px;
+    min-width: 40px;
+    height: 44px;
+    min-height: 44px;
+  }
+
+  .stage-fs-hud .sync-pill-val {
+    height: 44px;
+    min-height: 44px;
   }
 
   .poster-grid {

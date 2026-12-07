@@ -277,6 +277,16 @@ import { BACKDROP_FALLBACK, SERVERS, SUBTITLE_LANGUAGES } from '../lib/constants
             >
               Tools
             </button>
+            <button
+              type="button"
+              id="sub-fs-btn"
+              class="btn btn-sm"
+              aria-pressed="false"
+              aria-label="Toggle fullscreen with subtitles"
+              title="Fullscreen with subtitles (F)"
+            >
+              Fullscreen
+            </button>
           </div>
         </div>
 
@@ -301,6 +311,65 @@ import { BACKDROP_FALLBACK, SERVERS, SUBTITLE_LANGUAGES } from '../lib/constants
             <div id="watch-iframe-slot" class="watch-iframe-slot"></div>
             <div id="sub-overlay" class="sub-overlay" hidden>
               <div id="sub-overlay-text" class="sub-overlay-text"></div>
+            </div>
+            <div id="stage-fs-hud" class="stage-fs-hud" role="toolbar" aria-label="Fullscreen subtitle and screen controls">
+              <div class="sync-pill fs-sync-pill" role="group" aria-label="Fullscreen subtitle sync offset">
+                <button
+                  type="button"
+                  id="fs-sub-sync-minus"
+                  class="sync-pill-btn"
+                  disabled
+                  aria-label="Delay subtitles by 0.25s"
+                >
+                  -
+                </button>
+                <button
+                  type="button"
+                  id="fs-sub-sync-reset"
+                  class="sync-pill-val"
+                  disabled
+                  aria-label="Subtitle sync offset 0.00s"
+                >
+                  0.00s
+                </button>
+                <button
+                  type="button"
+                  id="fs-sub-sync-plus"
+                  class="sync-pill-btn"
+                  disabled
+                  aria-label="Advance subtitles by 0.25s"
+                >
+                  +
+                </button>
+              </div>
+              <button
+                type="button"
+                id="fs-sub-toggle-btn"
+                class="fs-hud-btn"
+                aria-pressed="false"
+                aria-label="Toggle subtitle overlay"
+                disabled
+              >
+                CC
+              </button>
+              <button
+                type="button"
+                id="fs-native-btn"
+                class="fs-hud-btn"
+                hidden
+                title="Switch to native monitor fullscreen with subtitles"
+              >
+                True FS
+              </button>
+              <button
+                type="button"
+                id="fs-exit-btn"
+                class="fs-hud-btn fs-hud-exit"
+                aria-label="Exit fullscreen"
+                title="Exit fullscreen (Esc)"
+              >
+                Exit FS
+              </button>
             </div>
           </div>
         </div>

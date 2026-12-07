@@ -1,4 +1,5 @@
 import { DEFAULT_AI_SETTINGS, SERVERS } from './constants';
+import { detectClientDefaultSubtitleLang } from './geo';
 import type { AiTranslationSettings, AppSettings, HistoryEntry, MediaItem, SubtitleLang } from './types';
 
 export const STORAGE_SCHEME = 'cinemaniac-color-scheme';
@@ -116,10 +117,19 @@ export function removeHistoryEntry(id: number, mediaType: 'movie' | 'tv'): Histo
   return updated;
 }
 
+export function hasManualSubtitleLang(): boolean {
+  try {
+    const saved = localStorage.getItem(STORAGE_SUB_LANG);
+    return saved === 'id' || saved === 'en';
+  } catch {
+    return false;
+  }
+}
+
 export function loadSettings(): AppSettings {
   let preferredServer = SERVERS[0].key;
   let showRatings = true;
-  let subtitleLang: SubtitleLang = 'en';
+  let subtitleLang: SubtitleLang = detectClientDefaultSubtitleLang();
   let ai: AiTranslationSettings = { ...DEFAULT_AI_SETTINGS };
   try {
     const savedServer = localStorage.getItem(STORAGE_SERVER);
