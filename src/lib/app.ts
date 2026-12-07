@@ -298,6 +298,7 @@ const els = {
   watchIframeSlot: byId<HTMLElement>('watch-iframe-slot'),
   subOverlay: byId<HTMLElement>('sub-overlay'),
   subOverlayText: byId<HTMLElement>('sub-overlay-text'),
+  stageFsHudDismiss: byId<HTMLElement>('stage-fs-hud-dismiss'),
   stageFsHud: byId<HTMLElement>('stage-fs-hud'),
   fsSubSyncMinus: byId<HTMLButtonElement>('fs-sub-sync-minus'),
   fsSubSyncReset: byId<HTMLButtonElement>('fs-sub-sync-reset'),
@@ -2370,7 +2371,6 @@ let fsFallbackTimer = 0;
 let wasStageNativeFs = false;
 let upgradingIframeFs = false;
 let nativeFsFailed = false;
-let fsHudTimer = 0;
 
 function clearFsFallbackTimer(): void {
   if (fsFallbackTimer) {
@@ -2386,17 +2386,6 @@ function shouldOfferTrueFs(): boolean {
     document.fullscreenEnabled !== false &&
     !nativeFsFailed
   );
-}
-
-function pokeFsHud(): void {
-  els.stageFsHud.classList.add('is-active');
-  if (fsHudTimer) {
-    window.clearTimeout(fsHudTimer);
-  }
-  fsHudTimer = window.setTimeout(() => {
-    fsHudTimer = 0;
-    els.stageFsHud.classList.remove('is-active');
-  }, 3200);
 }
 
 function syncFullscreenUI(): void {
@@ -2431,7 +2420,6 @@ function enterFallbackFullscreen(): void {
   els.watchStage.classList.add('is-fs-fallback');
   document.documentElement.classList.add('fs-fallback-active');
   syncFullscreenUI();
-  pokeFsHud();
   refreshActiveSubtitleCue();
 }
 
@@ -2439,6 +2427,7 @@ function exitFallbackFullscreen(): void {
   clearFsFallbackTimer();
   fsAttemptAt = 0;
   nativeFsFailed = false;
+  els.watchStage.classList.remove('is-hud-open');
   els.watchStage.classList.remove('is-fs-fallback');
   document.documentElement.classList.remove('fs-fallback-active');
   syncFullscreenUI();
@@ -2505,6 +2494,7 @@ function leaveWatchMode(updateUrl = true): void {
   wasStageNativeFs = false;
   upgradingIframeFs = false;
   nativeFsFailed = false;
+  els.watchStage.classList.remove('is-hud-open');
   exitFallbackFullscreen();
   if (getFullscreenElement() === els.watchStage) {
     exitAnyFullscreen();
@@ -2789,7 +2779,6 @@ function bindEvents(): void {
       els.watchStage.classList.remove('is-fs-fallback');
       document.documentElement.classList.remove('fs-fallback-active');
       syncFullscreenUI();
-      pokeFsHud();
       refreshActiveSubtitleCue();
       return;
     }
@@ -2837,6 +2826,7 @@ function bindEvents(): void {
         return;
       }
       wasStageNativeFs = false;
+      els.watchStage.classList.remove('is-hud-open');
       syncFullscreenUI();
       refreshActiveSubtitleCue();
       return;
@@ -3025,17 +3015,14 @@ function bindEvents(): void {
 
   els.fsSubSyncMinus.addEventListener('click', () => {
     adjustSubOffset(-0.25);
-    pokeFsHud();
   });
 
   els.fsSubSyncReset.addEventListener('click', () => {
     adjustSubOffset(null);
-    pokeFsHud();
   });
 
   els.fsSubSyncPlus.addEventListener('click', () => {
     adjustSubOffset(0.25);
-    pokeFsHud();
   });
 
   els.fsSubToggleBtn.addEventListener('click', () => {
@@ -3043,7 +3030,6 @@ function bindEvents(): void {
     state.subVisible = !state.subVisible;
     syncSubtitleControlsUI();
     refreshActiveSubtitleCue();
-    pokeFsHud();
   });
 
   els.fsScreenBtn.addEventListener('click', () => {
@@ -3055,7 +3041,6 @@ function bindEvents(): void {
           fsAttemptAt = 0;
           nativeFsFailed = true;
           syncFullscreenUI();
-          pokeFsHud();
         }
       }, 350);
 
@@ -3072,14 +3057,12 @@ function bindEvents(): void {
             nativeFsFailed = true;
           }
           syncFullscreenUI();
-          pokeFsHud();
         })
         .catch(() => {
           window.clearTimeout(upgradeTimer);
           fsAttemptAt = 0;
           nativeFsFailed = true;
           syncFullscreenUI();
-          pokeFsHud();
         });
       return;
     }
@@ -3094,11 +3077,27 @@ function bindEvents(): void {
     syncFullscreenUI();
   });
 
-  els.watchStage.addEventListener('mousemove', () => {
+  const showFsHudHover = (): void => {
     if (isStageFullscreen()) {
-      pokeFsHud();
+      els.watchStage.classList.add('is-hud-open');
     }
-  });
+  };
+
+  const hideFsHudHover = (): void => {
+    els.watchStage.classList.remove('is-hud-open');
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && els.stageFsHud.contains(active)) {
+      active.blur();
+    }
+  };
+
+  els.stageFsHud.addEventListener('pointerenter', showFsHudHover);
+  els.stageFsHud.addEventListener('pointerleave', hideFsHudHover);
+  els.stageFsHudDismiss.addEventListener('pointerenter', hideFsHudHover);
+  els.stageFsHudDismiss.addEventListener('pointermove', hideFsHudHover);
+  els.stageFsHudDismiss.addEventListener('pointerdown', hideFsHudHover);
+  els.watchStage.addEventListener('pointerleave', hideFsHudHover);
+  window.addEventListener('blur', hideFsHudHover);
 
   /* Right Pane controls */
   els.selectedWatchBtn.addEventListener('click', () => {
